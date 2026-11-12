@@ -1,0 +1,201 @@
+---
+import { Image } from 'astro:assets';
+import FrameLabel from './FrameLabel.astro';
+import MarginNote from './MarginNote.astro';
+import { notes } from '../data/site';
+import { hasStandIns, photoImage, photos, unsplashUrl, type Photo } from '../data/photos';
+
+const COLS = 3;
+const columns: Array<Array<{ photo: Photo; n: number }>> = Array.from({ length: COLS }, () => []);
+photos.forEach((photo, i) => columns[i % COLS].push({ photo, n: i + 1 }));
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const isMono = (film: string) => /hp5|tri-?x|delta|fp4|pan|t-max|tmax|kentmere/i.test(film);
+
+// Undeveloped-frame tints, picked per film type so placeholders still feel like a roll
+const colourTints = [
+  ['#d8b89a', '#8c6c58'],
+  ['#9db3ad', '#3d5452'],
+  ['#d3a593', '#5a4152'],
+  ['#c9b98f', '#6b6040'],
+];
+const monoTints = [
+  ['#cfccc6', '#4d4b47'],
+  ['#b9b6b0', '#2f2e2b'],
+];
+const tint = (photo: Photo, n: number) => {
+  const set = isMono(photo.film) ? monoTints : colourTints;
+  const [a, b] = set[n % set.length];
+  return `background-image: linear-gradient(160deg, ${a}, ${b});`;
+};
+---
+
+<section id="photos" class="scroll-mt-nav overflow-clip py-section" data-photos>
+  <div class="container-site">
+    <div class="sprockets" aria-hidden="true"></div>
+
+    <div class="relative mt-16 grid gap-6 md:mt-24 md:grid-cols-12">
+      <FrameLabel n={5} class="md:col-span-4">Off the clock</FrameLabel>
+      <div class="md:col-span-8">
+        <h2 class="font-serif text-h2" data-reveal="lines">Through a <em>viewfinder</em></h2>
+        <p class="mt-6 max-w-xl text-lead text-ink-soft" data-reveal="fade">
+          When I&rsquo;m not shipping code I&rsquo;m usually shooting film. Slow, manual, no undo: the opposite of my day job.
+        </p>
+        {hasStandIns && (
+          <p class="label mt-4 text-ink-faint">Stock stand-ins from Unsplash until the scans are developed</p>
+        )}
+      </div>
+      <MarginNote text={notes.photos} arrow="down" tilt={-5} class="absolute -bottom-20 right-0 hidden lg:flex" />
+    </div>
+
+    <div class="photos__grid mt-20 md:mt-32" data-photo-grid>
+      {columns.map((col, c) => (
+        <div class:list={['photos__col', `photos__col--${c}`]} data-photo-col={c}>
+          {col.map(({ photo, n }) => {
+            const img = photoImage(photo);
+            return (
+              <figure class="photos__frame" data-reveal="clip">
+                <div class:list={['photos__media', `photos__media--${photo.orientation}`]}>
+                  <div class="photos__media-inner" data-photo-parallax>
+                    {img ? (
+                      <Image
+                        src={img}
+                        alt={photo.alt}
+                        widths={[480, 800, 1200]}
+                        sizes="(min-width: 768px) 30vw, 50vw"
+                        class="h-full w-full object-cover"
+                      />
+                    ) : photo.unsplash ? (
+                      <img
+                        src={unsplashUrl(photo.unsplash, photo.orientation, 900)}
+                        srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, photo.orientation, w)} ${w}w`).join(', ')}
+                        sizes="(min-width: 768px) 30vw, 50vw"
+                        alt={photo.alt}
+                        loading="lazy"
+                        decoding="async"
+                        class:list={['h-full w-full object-cover photos__stock', { 'photos__stock--mono': isMono(photo.film) }]}
+                      />
+                    ) : (
+                      <div class="photos__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
+                        <span class="label">Undeveloped</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <figcaption class="label mt-3 flex justify-between gap-3 text-ink-soft">
+                  <span><span class="text-accent">{pad(n)}A</span> &middot; {photo.film}</span>
+                  <span class="text-right">{photo.place}, {photo.year}</span>
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+
+    <div class="sprockets mt-24 md:mt-40" aria-hidden="true"></div>
+  </div>
+</section>
+
+<style>
+  /* Phones: two columns, frames flow freely. Desktop: three independent columns. */
+  .photos__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem 1rem;
+  }
+  .photos__col {
+    display: contents;
+  }
+  @media (min-width: 768px) {
+    .photos__grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 2rem;
+      align-items: start;
+    }
+    .photos__col {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(3rem, 6vw, 7rem);
+      will-change: transform;
+    }
+    /* The stagger: the middle column starts lower and travels faster */
+    .photos__col--1 {
+      margin-top: clamp(6rem, 14vw, 16rem);
+    }
+    .photos__col--2 {
+      margin-top: clamp(2rem, 5vw, 6rem);
+    }
+  }
+
+  .photos__media {
+    overflow: clip;
+    background-color: var(--color-paper-deep);
+  }
+  .photos__media--portrait {
+    aspect-ratio: 2 / 3;
+  }
+  .photos__media--landscape {
+    aspect-ratio: 3 / 2;
+  }
+  .photos__media-inner {
+    height: 100%;
+    will-change: transform;
+  }
+  /* Push glossy stock towards a film look until real scans replace it */
+  .photos__stock {
+    filter: sepia(0.22) saturate(0.68) contrast(0.9) brightness(1.03);
+  }
+  .photos__stock--mono {
+    filter: grayscale(1) contrast(1.12) brightness(1.02);
+  }
+  .photos__placeholder {
+    display: flex;
+    height: 100%;
+    align-items: flex-end;
+    padding: 0.75rem;
+    color: rgb(255 255 255 / 0.75);
+    filter: saturate(0.85) contrast(0.95);
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // Columns travel at different speeds (the staggered parallax), and each
+  // image drifts a little inside its own frame.
+  onPage(({ motion, desktop }) => {
+    const section = document.querySelector<HTMLElement>('[data-photos]');
+    const grid = section?.querySelector<HTMLElement>('[data-photo-grid]');
+    if (!motion || !section || !grid) return;
+
+    if (desktop) {
+      const travel = [-6, -22, -12]; // yPercent per column over the whole pass
+      grid.querySelectorAll<HTMLElement>('[data-photo-col]').forEach((col) => {
+        const c = Number(col.dataset.photoCol);
+        gsap.fromTo(
+          col,
+          { yPercent: 0 },
+          {
+            yPercent: travel[c] ?? -10,
+            ease: 'none',
+            scrollTrigger: { trigger: grid, start: 'top bottom', end: 'bottom top', scrub: 0.4 },
+          },
+        );
+      });
+    }
+
+    grid.querySelectorAll<HTMLElement>('[data-photo-parallax]').forEach((el) => {
+      gsap.fromTo(
+        el,
+        { yPercent: -6, scale: 1.12 },
+        {
+          yPercent: 6,
+          scale: 1.12,
+          ease: 'none',
+          scrollTrigger: { trigger: el.parentElement, start: 'top bottom', end: 'bottom top', scrub: true },
+        },
+      );
+    });
+  });
+</script>

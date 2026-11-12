@@ -1,0 +1,49 @@
+---
+import FrameLabel from './FrameLabel.astro';
+import MarginNote from './MarginNote.astro';
+import { notes, site } from '../data/site';
+---
+
+<section id="about" class="scroll-mt-nav" data-about>
+  <div class="container-site relative grid min-h-svh content-center gap-8 py-section md:grid-cols-12">
+    <div class="md:col-span-3">
+      <FrameLabel n={1}>About</FrameLabel>
+      <MarginNote text={notes.about} arrow="right" tilt={-6} class="mt-10 hidden lg:flex" />
+    </div>
+    <p class="font-serif text-statement md:col-span-9" data-about-text>{site.manifesto}</p>
+  </div>
+</section>
+
+<script>
+  import { gsap, onPage, SplitText } from '../scripts/motion/core';
+
+  // Words go from faint to full ink as you scroll through; pinned on desktop
+  // so the statement is read in place.
+  onPage(({ motion, desktop }) => {
+    const section = document.querySelector<HTMLElement>('[data-about]');
+    const text = section?.querySelector<HTMLElement>('[data-about-text]');
+    if (!motion || !section || !text) return;
+
+    const split = SplitText.create(text, {
+      type: 'words',
+      wordsClass: 'about-word',
+      aria: 'auto',
+      autoSplit: true,
+      onSplit(self) {
+        return gsap.fromTo(
+          self.words,
+          { opacity: 0.12 },
+          {
+            opacity: 1,
+            ease: 'none',
+            stagger: 0.1,
+            scrollTrigger: desktop
+              ? { trigger: section, start: 'top top', end: '+=110%', scrub: 0.6, pin: true }
+              : { trigger: text, start: 'top 80%', end: 'bottom 45%', scrub: 0.6 },
+          },
+        );
+      },
+    });
+    return () => split.revert();
+  });
+</script>

@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@import "@fontsource/instrument-serif/400.css";
+@import "@fontsource/instrument-serif/400-italic.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/caveat";
+@import "lenis/dist/lenis.css";
+
+/* ------------------------------------------------------------------
+   Design tokens: light editorial
+   Tailwind v4 turns these into utilities: --color-ink -> text-ink,
+   --text-display -> text-display, --font-serif -> font-serif, etc.
+   ------------------------------------------------------------------ */
+@theme {
+  /* Palette: warm paper, near-black ink, one accent used sparingly */
+  --color-paper: #f2efe9;
+  --color-paper-deep: #e8e3da;
+  --color-ink: #141414;
+  --color-ink-soft: #5f5a53;
+  --color-ink-faint: #9a948b;
+  --color-rule: rgb(20 20 20 / 0.14);
+  --color-rule-inverse: rgb(242 239 233 / 0.18);
+  --color-accent: #d4441c;
+  --color-grain-opacity: 0.075;
+
+  /* Type */
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-hand: "Caveat Variable", "Bradley Hand", cursive;
+
+  /* Fluid type scale: 375px viewport -> 1440px viewport */
+  --text-display: clamp(4rem, 1.6rem + 9.6vw, 11.5rem);
+  --text-display--line-height: 0.9;
+  --text-display--letter-spacing: -0.025em;
+  --text-h2: clamp(2.5rem, 1.4rem + 4.6vw, 6rem);
+  --text-h2--line-height: 0.95;
+  --text-h2--letter-spacing: -0.02em;
+  --text-statement: clamp(1.75rem, 1rem + 3vw, 3.75rem);
+  --text-statement--line-height: 1.1;
+  --text-statement--letter-spacing: -0.01em;
+  --text-h3: clamp(1.75rem, 1.3rem + 1.9vw, 3rem);
+  --text-h3--line-height: 1;
+  --text-lead: clamp(1.0625rem, 0.95rem + 0.45vw, 1.3125rem);
+  --text-lead--line-height: 1.5;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.2;
+  --text-label--letter-spacing: 0.06em;
+
+  /* Layout */
+  --spacing-gutter: clamp(1.25rem, 0.5rem + 3.2vw, 3.5rem);
+  --spacing-section: clamp(6rem, 3rem + 10vw, 13rem);
+  --spacing-nav: 4.5rem;
+  --container-site: 100rem;
+
+  /* Motion (mirrored in src/scripts/motion/tokens.ts for GSAP) */
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01";
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  em {
+    font-style: italic;
+  }
+
+  ::selection {
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+
+  img,
+  svg,
+  video {
+    display: block;
+    max-width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Darkroom mode (toggled from the hidden terminal): the whole page under
+   a red safelight. Utilities read these variables, so everything follows.
+   ------------------------------------------------------------------ */
+:root[data-mode="darkroom"] {
+  --color-paper: #140504;
+  --color-paper-deep: #220a07;
+  --color-ink: #ff5a3c;
+  --color-ink-soft: rgb(255 90 60 / 0.72);
+  --color-ink-faint: rgb(255 90 60 / 0.45);
+  --color-rule: rgb(255 90 60 / 0.22);
+  --color-rule-inverse: rgb(255 90 60 / 0.22);
+  --color-accent: #ffb199;
+  --color-grain-opacity: 0.12;
+  color-scheme: dark;
+}
+:root {
+  transition: background-color 0.6s ease;
+}
+
+/* Film grain over everything; static, so it costs nothing while scrolling */
+.grain {
+  position: fixed;
+  inset: -50%;
+  z-index: 80;
+  pointer-events: none;
+  opacity: var(--color-grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Row of film sprocket holes, used as a divider */
+.sprockets {
+  height: 1.1rem;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, var(--color-paper) 0 0.55rem, transparent 0.55rem 1.4rem) 0.4rem 50% / 100% 0.5rem no-repeat,
+    var(--color-ink);
+}
+
+/* ------------------------------------------------------------------
+   Motion hooks
+   `html.motion` is set before first paint (BaseLayout) only when JS runs
+   and the visitor allows motion, so content is never hidden otherwise.
+   ------------------------------------------------------------------ */
+@layer base {
+  html.motion [data-reveal] {
+    visibility: hidden;
+  }
+
+  /* Line / char masks created by SplitText */
+  .split-line-mask,
+  .split-char-mask {
+    overflow: clip;
+    padding-bottom: 0.1em;
+    margin-bottom: -0.1em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Small mono caps used for indices, meta and nav */
+@utility label {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  text-transform: uppercase;
+}
+
+@utility container-site {
+  width: 100%;
+  max-width: var(--container-site);
+  margin-inline: auto;
+  padding-inline: var(--spacing-gutter);
+}
+
+/* Underline that grows from the left on hover */
+@utility link-line {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.5s var(--ease-expo);
+  &:hover,
+  &:focus-visible {
+    background-size: 100% 1px;
+  }
+}

@@ -1,0 +1,67 @@
+---
+import MarginNote from './MarginNote.astro';
+import { notes, site, socials } from '../data/site';
+const year = new Date().getFullYear();
+---
+
+<footer id="contact" class="contact scroll-mt-nav bg-ink text-paper" data-contact>
+  <div class="container-site flex min-h-svh flex-col pt-section pb-8">
+    <p class="label flex items-center gap-2 text-ink-faint">
+      <span class="text-accent">07A</span><span class="text-[0.6em] text-accent" aria-hidden="true">&#9654;</span> Contact
+    </p>
+
+    <div class="flex flex-1 flex-col justify-center py-16">
+      <h2 class="font-serif text-display" data-reveal="lines">Let&rsquo;s build something <em>together</em>.</h2>
+      <a
+        href={`mailto:${site.email}`}
+        class="contact__email mt-10 inline-flex w-fit items-center gap-3 text-lead md:mt-14"
+        data-reveal="fade"
+        data-reveal-delay="0.2"
+      >
+        <span class="link-line">{site.email}</span>
+        <span aria-hidden="true">&rarr;</span>
+      </a>
+    </div>
+
+    <div class="grid gap-6 border-t border-rule-inverse pt-6 sm:grid-cols-3">
+      <ul class="label flex flex-wrap gap-x-6 gap-y-2">
+        {socials.map((s) => (
+          <li><a href={s.href} class="link-line" target="_blank" rel="noopener">{s.label}</a></li>
+        ))}
+      </ul>
+      <p class="label relative flex items-center gap-4 text-ink-faint sm:justify-center">
+        &copy; {year} {site.name}
+        <button type="button" class="link-line text-paper" data-term-open aria-label="Open terminal">&gt;_ terminal</button>
+        <MarginNote text={notes.terminal} arrow="down" tilt={-8} class="absolute -top-20 left-1/2 hidden md:flex" />
+      </p>
+      <p class="label sm:text-right">
+        <a href="#top" class="link-line" data-to-top>Back to top &uarr;</a>
+      </p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .contact :global(em) {
+    color: var(--color-ink-faint);
+  }
+  .contact ::selection {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+</style>
+
+<script>
+  import { onPage, scrollTo } from '../scripts/motion/core';
+
+  onPage(() => {
+    const link = document.querySelector<HTMLAnchorElement>('[data-to-top]');
+    if (!link) return;
+    const onClick = (e: MouseEvent) => {
+      e.preventDefault();
+      scrollTo(0);
+    };
+    link.addEventListener('click', onClick);
+    return () => link.removeEventListener('click', onClick);
+  });
+</script>

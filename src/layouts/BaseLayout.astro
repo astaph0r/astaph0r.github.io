@@ -1,0 +1,74 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+import { site } from '../data/site';
+import Terminal from '../components/Terminal.astro';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = `${site.name} — ${site.role}`,
+  description = site.description,
+} = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="theme-color" content="#f2efe9" />
+    <meta name="generator" content={Astro.generator} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!--
+      Hide [data-reveal] content before first paint, but only when the visitor
+      allows motion. If the motion bundle hasn't started within 2.5s, show
+      everything anyway so a failed script never leaves a blank page.
+    -->
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        // Darkroom mode (set from the hidden terminal), applied before paint
+        function applyMode() {
+          try {
+            if (localStorage.getItem('mode') === 'darkroom') document.documentElement.dataset.mode = 'darkroom';
+          } catch (e) {}
+        }
+        applyMode();
+        document.addEventListener('astro:after-swap', applyMode);
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          root.classList.add('motion');
+          setTimeout(function () {
+            if (!window.__motionReady) root.classList.remove('motion');
+          }, 2500);
+        }
+      })();
+    </script>
+
+    <ClientRouter fallback="swap" />
+  </head>
+  <body>
+    <slot />
+    <Terminal />
+    <div class="grain" aria-hidden="true"></div>
+
+    <script>
+      import '../scripts/motion/core';
+      import '../scripts/motion/reveal';
+    </script>
+  </body>
+</html>

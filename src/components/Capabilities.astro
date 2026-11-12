@@ -1,0 +1,77 @@
+---
+import FrameLabel from './FrameLabel.astro';
+import { bands, capabilities } from '../data/site';
+---
+
+<section class="overflow-clip border-t border-rule py-section" data-capabilities aria-labelledby="capabilities-title">
+  <!-- Two bands of large type that slide in opposite directions with scroll -->
+  <div class="space-y-2 md:space-y-4" aria-hidden="true">
+    {bands.map((words, i) => (
+      <div class="cap__band font-serif text-display" data-band={i % 2 === 0 ? 'left' : 'right'}>
+        {[...words, ...words].map((w, j) => (
+          <span class:list={['cap__word', { italic: j % 2 === 1 }]}>
+            {w}<span class="cap__sep">&#10035;</span>
+          </span>
+        ))}
+      </div>
+    ))}
+  </div>
+
+  <div class="container-site mt-20 grid gap-10 md:mt-28 md:grid-cols-12">
+    <div class="md:col-span-4">
+      <FrameLabel n={4}>Capabilities</FrameLabel>
+      <h2 id="capabilities-title" class="sr-only">Capabilities</h2>
+    </div>
+    <dl class="grid gap-8 sm:grid-cols-2 md:col-span-8 lg:grid-cols-4" data-reveal="stagger">
+      {capabilities.map((c) => (
+        <div class="border-t border-rule pt-4">
+          <dt class="label">{c.area}</dt>
+          <dd class="mt-3 space-y-1 text-ink-soft">
+            {c.items.map((item) => <p>{item}</p>)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<style>
+  .cap__band {
+    display: flex;
+    width: max-content;
+    white-space: nowrap;
+    will-change: transform;
+  }
+  .cap__word {
+    display: inline-flex;
+    align-items: center;
+  }
+  .cap__sep {
+    margin-inline: 0.35em;
+    font-size: 0.35em;
+    color: var(--color-accent);
+    font-style: normal;
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // Scroll position, not time, moves the bands
+  onPage(({ motion }) => {
+    const section = document.querySelector<HTMLElement>('[data-capabilities]');
+    if (!motion || !section) return;
+    section.querySelectorAll<HTMLElement>('[data-band]').forEach((band) => {
+      const toLeft = band.dataset.band === 'left';
+      gsap.fromTo(
+        band,
+        { xPercent: toLeft ? 0 : -25 },
+        {
+          xPercent: toLeft ? -25 : 0,
+          ease: 'none',
+          scrollTrigger: { trigger: section, start: 'top bottom', end: 'bottom top', scrub: 0.5 },
+        },
+      );
+    });
+  });
+</script>

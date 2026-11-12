@@ -1,0 +1,114 @@
+---
+import { getCollection } from 'astro:content';
+import ProjectCard from './ProjectCard.astro';
+import GitHubCTA from './GitHubCTA.astro';
+
+const projects = (await getCollection('projects', (p) => p.data.featured && !p.data.draft))
+  .sort((a, b) => a.data.order - b.data.order)
+  .map((p) => ({
+    category: p.data.category,
+    title: p.data.title,
+    description: p.data.summary,
+    tags: p.data.stack,
+    image: p.data.cover.src,
+    imageAlt: p.data.coverAlt,
+  }));
+const center = projects.slice(0, 2);
+const right = projects.slice(2);
+---
+
+<section class="works" id="work">
+  <div class="works__layout">
+    <!-- Sidebar -->
+    <aside class="works__sidebar">
+      <h2 class="heading-section works__heading">SELECTED<br />WORKS</h2>
+      <p class="body-sm works__desc" style="color: var(--color-navy-80);">
+        A curation of technical projects
+        ranging from enterprise SaaS
+        platforms to open-source
+        developer tools.
+      </p>
+      <a href="#" class="works__archive-link">
+        <span class="label-nav" style="font-size: 14px; font-weight: 700;">VIEW FULL ARCHIVE</span>
+        <img src="/icons/arrow-right-sm.svg" alt="" width="8" height="8" />
+      </a>
+    </aside>
+
+    <!-- Center column: 2 project cards stacked -->
+    <div class="works__center">
+      {center.map((p, i) => <ProjectCard {...p} borderRight={true} borderTop={i > 0} />)}
+    </div>
+
+    <!-- Right column: 1 project card + GitHub CTA -->
+    <div class="works__right">
+      {right.map((p) => <ProjectCard {...p} />)}
+      <GitHubCTA />
+    </div>
+  </div>
+</section>
+
+<style>
+  .works {
+    border-bottom: 1px solid var(--color-navy);
+    background-color: rgba(25, 42, 86, 0.10);
+  }
+
+  .works__layout {
+    display: grid;
+    grid-template-columns: 320px 1fr 1fr;
+    min-height: 1051px;
+  }
+
+  .works__sidebar {
+    background-color: var(--color-gold);
+    padding: 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    border-right: 1px solid var(--color-navy-10);
+  }
+
+  .works__heading {
+    color: var(--color-navy);
+  }
+
+  .works__desc {
+    line-height: 20px;
+  }
+
+  .works__archive-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-navy);
+    text-decoration: none;
+    margin-top: auto;
+  }
+
+  .works__archive-link:hover {
+    opacity: 0.7;
+  }
+
+  .works__center {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .works__center > :global(.project-card) {
+    flex: 1;
+  }
+
+  .works__right {
+    display: flex;
+    flex-direction: column;
+    border-left: none;
+  }
+
+  .works__right > :global(.project-card) {
+    flex: 1;
+  }
+
+  .works__right > :global(.github-cta) {
+    flex: 1;
+  }
+</style>

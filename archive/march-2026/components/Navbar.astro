@@ -1,0 +1,111 @@
+---
+import { nav, site } from '../data/site';
+---
+
+<nav class="navbar">
+  <a href="/" class="navbar__logo">{site.name.toUpperCase()}</a>
+
+  <div class="navbar__links">
+    {nav.filter((l) => l.label !== 'Contact').map((l) => (
+      <a href={l.href} class="label-nav navbar__link">{l.label}</a>
+    ))}
+  </div>
+
+  <div class="navbar__right">
+    <div class="navbar__available">
+      <img src="/icons/status-indicator.svg" alt="" width="10" height="10" class="navbar__dot" />
+      <span class="navbar__available-text">{site.availability.toUpperCase()}</span>
+    </div>
+    <a href="/#contact" class="label-nav navbar__contact">Contact</a>
+  </div>
+</nav>
+
+<style>
+  .navbar {
+    display: flex;
+    align-items: center;
+    height: 64px;
+    border-bottom: 1px solid var(--color-navy);
+    background-color: var(--color-cream);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .navbar__logo {
+    padding: 0 33px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: var(--color-navy);
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .navbar__links {
+    display: flex;
+    align-items: center;
+    border-left: 1px solid var(--color-navy);
+    border-right: 1px solid var(--color-navy);
+    height: 100%;
+    flex: 1;
+  }
+
+  .navbar__link {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 0 55px;
+    color: var(--color-navy);
+    text-decoration: none;
+    transition: background-color 0.15s;
+  }
+
+  .navbar__link:hover {
+    background-color: var(--color-navy-5);
+  }
+
+  .navbar__right {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    margin-left: auto;
+  }
+
+  .navbar__available {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 24px;
+    height: 100%;
+    border-left: 1px solid var(--color-navy);
+  }
+
+  .navbar__dot {
+    flex-shrink: 0;
+  }
+
+  .navbar__available-text {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-navy);
+  }
+
+  .navbar__contact {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 0 33px;
+    background-color: var(--color-salmon);
+    color: var(--color-navy);
+    text-decoration: none;
+    transition: opacity 0.15s;
+  }
+
+  .navbar__contact:hover {
+    opacity: 0.9;
+  }
+</style>
