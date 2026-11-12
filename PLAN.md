@@ -2,7 +2,11 @@
 
 Goal: a light, editorial, scroll-driven portfolio on Astro + GSAP.
 
-## Direction (decided 2026-11-12)
+## Direction update (2026-11-13): projected film
+
+The default look is now **projected film**, after the spektrafilm banner: a near-black gate with blurred spectral light leaks (blue, red, pink, teal) behind everything, per-channel colour grain at 24fps, dust, hairs, vignette, flicker, and warm halation round display type. The leaks travel and change colour with scroll and flare with scroll speed (`FilmBackdrop.astro`, one WebGL shader at half resolution). Their palette follows the stock picked in the enlarger. The light editorial look below survives as **Paper** mode (enlarger or `paper` in the terminal).
+
+## Direction (decided 2026-11-12, now Paper mode)
 
 - **Look:** light editorial. Warm paper `#f2efe9`, near-black ink `#141414`, one vermilion accent `#d4441c` used sparingly. Instrument Serif for headlines (italic for emphasis), Geist for body text, Geist Mono for small labels. Thin rules, lots of whitespace, no boxes.
 - **Feel:** scroll-driven. Scroll position, not time, drives most motion.
@@ -18,6 +22,15 @@ Curious tinkerer meets analog film photographer. Voice: measured in headings and
 - **Hidden terminal:** press ` (or the footer button). Commands: help, whoami, ls, cd, now, contact, socials, darkroom, develop, plus a few easter eggs.
 - **Darkroom mode:** `darkroom` in the terminal turns the site safelight red; remembered per visitor.
 - **Music and the Now strip:** building / reading / listening, plus the roll in the camera (frames shot out of 36).
+
+## Tinkerer layer (added 2026-11-13, after spektrafilm)
+
+- **Film pipeline in SVG filters** (`src/scripts/film/model.ts`, `FilmFilters.astro`): print curve (exposure + Y/M enlarger filters) → stock colour → halation. Each photo prints on the stock in its caption.
+- **Enlarger** (E, or "Print" in the nav): pick a stock (Portra 400, Gold 200, Ektar 100, CineStill 800T, Tri-X 400) to re-print every frame and tint the page; exposure, Y/M filters, halation and grain sliders; live spectral-sensitivity and print-curve charts; test strip; room modes.
+- **Negative mode:** the page as a C-41 negative with an orange mask (enlarger or `negative` in the terminal).
+- **Loupe:** hover a photo on desktop for a 3× lens with coarser grain.
+- **Blueprint** (G): 12-column grid, section outlines with sizes, live HUD (scroll, fps, viewport, trigger count).
+- **Terminal:** `stock`, `expose`, `enlarger`, `negative`, `grid`, `reset`.
 
 ## Sections (home page)
 
@@ -47,7 +60,7 @@ Reduced motion: no smooth scroll, no pinning, no scrub; everything is simply vis
 1. ✅ Foundation: tokens, fonts, layout, motion core, data files
 2. ✅ First pass of every home section, responsive (desktop + 375px checked)
 3. ✅ Personality pass: film language, margin notes, photos, Now, terminal, darkroom
-4. ◐ **Real content**: drafted from GitHub + resume bullets (2026-11-12). Still needed: company names and dates, public email, LinkedIn URL, Now details, and real film scans to replace the Unsplash stand-ins
+4. ◐ **Real content**: written from the resume + new AI role (2026-11-13). Still needed: Now details (book, album, camera, film), real film scans, production URL; optionally the startup's name
 5. Case-study pages at `/work/[slug]` with View Transitions from the work list, plus a full `/photos` page
 6. Polish: custom cursor on project images, short intro on first visit, hover states
 7. QA: Lighthouse ≥ 90 on mobile, keyboard navigation, reduced motion, Safari and Firefox; deploy

@@ -4,6 +4,7 @@ import FrameLabel from './FrameLabel.astro';
 import MarginNote from './MarginNote.astro';
 import { notes } from '../data/site';
 import { hasStandIns, photoImage, photos, unsplashUrl, type Photo } from '../data/photos';
+import { stockFor } from '../scripts/film/model';
 
 const COLS = 3;
 const columns: Array<Array<{ photo: Photo; n: number }>> = Array.from({ length: COLS }, () => []);
@@ -54,7 +55,7 @@ const tint = (photo: Photo, n: number) => {
           {col.map(({ photo, n }) => {
             const img = photoImage(photo);
             return (
-              <figure class="photos__frame" data-reveal="clip">
+              <figure class="photos__frame" data-reveal="clip" data-frame={`${pad(n)}A`} data-film={photo.film}>
                 <div class:list={['photos__media', `photos__media--${photo.orientation}`]}>
                   <div class="photos__media-inner" data-photo-parallax>
                     {img ? (
@@ -63,7 +64,8 @@ const tint = (photo: Photo, n: number) => {
                         alt={photo.alt}
                         widths={[480, 800, 1200]}
                         sizes="(min-width: 768px) 30vw, 50vw"
-                        class="h-full w-full object-cover"
+                        class="film-img h-full w-full object-cover"
+                        data-stock={stockFor(photo.film)}
                       />
                     ) : photo.unsplash ? (
                       <img
@@ -73,7 +75,8 @@ const tint = (photo: Photo, n: number) => {
                         alt={photo.alt}
                         loading="lazy"
                         decoding="async"
-                        class:list={['h-full w-full object-cover photos__stock', { 'photos__stock--mono': isMono(photo.film) }]}
+                        class="film-img h-full w-full object-cover"
+                        data-stock={stockFor(photo.film)}
                       />
                     ) : (
                       <div class="photos__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
@@ -94,6 +97,12 @@ const tint = (photo: Photo, n: number) => {
     </div>
 
     <div class="sprockets mt-24 md:mt-40" aria-hidden="true"></div>
+  </div>
+
+  <!-- Loupe: hover a frame on desktop to inspect it up close, like a negative on a lightbox -->
+  <div class="loupe" data-loupe aria-hidden="true">
+    <div class="loupe__lens" data-loupe-lens></div>
+    <p class="label loupe__read" data-loupe-read></p>
   </div>
 </section>
 
@@ -142,12 +151,62 @@ const tint = (photo: Photo, n: number) => {
     height: 100%;
     will-change: transform;
   }
-  /* Push glossy stock towards a film look until real scans replace it */
-  .photos__stock {
-    filter: sepia(0.22) saturate(0.68) contrast(0.9) brightness(1.03);
+  /* Frames are printed through the SVG film filters (FilmFilters.astro) */
+
+  .loupe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 65;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
   }
-  .photos__stock--mono {
-    filter: grayscale(1) contrast(1.12) brightness(1.02);
+  .loupe.is-on {
+    opacity: 1;
+  }
+  .loupe.is-on .loupe__lens {
+    transform: scale(1);
+  }
+  .loupe__lens {
+    width: 13rem;
+    height: 13rem;
+    margin: -6.5rem 0 0 -6.5rem;
+    border-radius: 50%;
+    border: 2px solid var(--color-ink);
+    background-color: var(--color-paper-deep);
+    background-repeat: no-repeat;
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--color-paper) 70%, transparent),
+      0 20px 50px -10px rgb(0 0 0 / 0.5);
+    position: relative;
+    overflow: hidden;
+    transform: scale(0.6);
+    transition: transform 0.35s var(--ease-expo);
+  }
+  /* Coarser grain inside the lens: at this size you start to see the dye clouds */
+  .loupe__lens::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: calc(0.22 * var(--grain, 1));
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .loupe__read {
+    position: absolute;
+    top: 7rem;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.2rem 0.45rem;
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+    .photos__media {
+      cursor: none;
+    }
   }
   .photos__placeholder {
     display: flex;
@@ -161,6 +220,7 @@ const tint = (photo: Photo, n: number) => {
 
 <script>
   import { gsap, onPage } from '../scripts/motion/core';
+  import { stockById, type StockId } from '../scripts/film/model';
 
   // Columns travel at different speeds (the staggered parallax), and each
   // image drifts a little inside its own frame.
@@ -197,5 +257,51 @@ const tint = (photo: Photo, n: number) => {
         },
       );
     });
+
+    // Loupe (desktop, fine pointer only)
+    const loupe = section.querySelector<HTMLElement>('[data-loupe]');
+    const lens = loupe?.querySelector<HTMLElement>('[data-loupe-lens]');
+    const read = loupe?.querySelector<HTMLElement>('[data-loupe-read]');
+    if (!desktop || !loupe || !lens || !read || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+    const ZOOM = 3;
+    const x = gsap.quickTo(loupe, 'x', { duration: 0.25, ease: 'power3.out' });
+    const y = gsap.quickTo(loupe, 'y', { duration: 0.25, ease: 'power3.out' });
+    let current: HTMLImageElement | null = null;
+
+    const onMove = (e: PointerEvent) => {
+      const img = (e.target as Element).closest('.photos__media')?.querySelector<HTMLImageElement>('img.film-img');
+      if (!img) {
+        loupe.classList.remove('is-on');
+        current = null;
+        return;
+      }
+      if (img !== current) {
+        current = img;
+        const fig = img.closest<HTMLElement>('figure');
+        lens.style.backgroundImage = `url("${img.currentSrc || img.src}")`;
+        lens.style.filter = getComputedStyle(img).filter;
+        const print = document.documentElement.dataset.print;
+        read.textContent = `${fig?.dataset.frame ?? ''} · ${ZOOM}× · ${print ? `printed on ${stockById[print as StockId]?.name}` : (fig?.dataset.film ?? '')}`;
+        loupe.classList.add('is-on');
+      }
+      const r = img.getBoundingClientRect();
+      const size = lens.offsetWidth;
+      lens.style.backgroundSize = `${r.width * ZOOM}px ${r.height * ZOOM}px`;
+      lens.style.backgroundPosition = `${-((e.clientX - r.left) * ZOOM - size / 2)}px ${-((e.clientY - r.top) * ZOOM - size / 2)}px`;
+      x(e.clientX);
+      y(e.clientY);
+    };
+    const onLeave = () => {
+      loupe.classList.remove('is-on');
+      current = null;
+    };
+    grid.addEventListener('pointermove', onMove);
+    grid.addEventListener('pointerleave', onLeave);
+    return () => {
+      grid.removeEventListener('pointermove', onMove);
+      grid.removeEventListener('pointerleave', onLeave);
+      loupe.classList.remove('is-on');
+    };
   });
 </script>

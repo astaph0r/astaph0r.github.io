@@ -1,6 +1,6 @@
 ---
 title: Gesture-controlled Bot
-summary: An Arduino robot steered by tilting a phone. The phone's accelerometer streams over Bluetooth and the bot follows.
+summary: From my electrical engineering days. An Arduino robot steered by tilting a phone. The phone's accelerometer streams over Bluetooth and the bot follows.
 category: Hardware
 year: 2020
 role: Tinkerer

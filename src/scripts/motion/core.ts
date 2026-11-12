@@ -79,6 +79,13 @@ function start() {
       const { motion, desktop } = context.conditions as { motion: boolean; desktop: boolean };
       document.documentElement.classList.toggle('motion', motion);
 
+      // Build every trigger at the top of the page, then jump back. If the page
+      // loads mid-scroll (reload, deep link), `once` triggers that are already
+      // passed would otherwise complete and kill themselves while later triggers
+      // are still being created, which corrupts ScrollTrigger's internal list.
+      const restoreY = window.scrollY;
+      if (restoreY) window.scrollTo(0, 0);
+
       const cleanups: Cleanup[] = [];
       if (motion) cleanups.push(startLenis());
 
@@ -97,6 +104,12 @@ function start() {
       // Never call ScrollTrigger.refresh() from inside a setup.
       ScrollTrigger.sort();
       ScrollTrigger.refresh();
+
+      if (restoreY) {
+        if (lenis) lenis.scrollTo(restoreY, { immediate: true, force: true });
+        else window.scrollTo(0, restoreY);
+        ScrollTrigger.update();
+      }
       return () => cleanups.reverse().forEach((fn) => fn());
     },
   );

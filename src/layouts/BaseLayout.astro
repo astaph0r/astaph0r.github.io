@@ -3,6 +3,10 @@ import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
 import { site } from '../data/site';
 import Terminal from '../components/Terminal.astro';
+import FilmFilters from '../components/FilmFilters.astro';
+import FilmBackdrop from '../components/FilmBackdrop.astro';
+import Enlarger from '../components/Enlarger.astro';
+import Blueprint from '../components/Blueprint.astro';
 
 interface Props {
   title?: string;
@@ -10,7 +14,7 @@ interface Props {
 }
 
 const {
-  title = `${site.name} — ${site.role}`,
+  title = `${site.fullName} — ${site.role}`,
   description = site.description,
 } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
@@ -25,7 +29,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" />
-    <meta name="theme-color" content="#f2efe9" />
+    <meta name="theme-color" content="#0b0908" />
     <meta name="generator" content={Astro.generator} />
 
     <meta property="og:type" content="website" />
@@ -42,10 +46,17 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
     <script is:inline>
       (function () {
         var root = document.documentElement;
-        // Darkroom mode (set from the hidden terminal), applied before paint
+        // Room mode (darkroom / negative) and print settings from the enlarger, applied before paint
         function applyMode() {
           try {
-            if (localStorage.getItem('mode') === 'darkroom') document.documentElement.dataset.mode = 'darkroom';
+            var mode = localStorage.getItem('mode');
+            if (mode === 'darkroom' || mode === 'negative' || mode === 'paper') root.dataset.mode = mode;
+            var print = JSON.parse(localStorage.getItem('print') || 'null');
+            if (print) {
+              if (print.print && print.print !== 'as-shot') root.dataset.print = print.print;
+              if (typeof print.grain === 'number') root.style.setProperty('--grain', String(print.grain));
+              if (typeof print.halation === 'number') root.style.setProperty('--halation', String(print.halation));
+            }
           } catch (e) {}
         }
         applyMode();
@@ -62,8 +73,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
     <ClientRouter fallback="swap" />
   </head>
   <body>
+    <FilmFilters />
+    <FilmBackdrop />
     <slot />
     <Terminal />
+    <Enlarger />
+    <Blueprint />
     <div class="grain" aria-hidden="true"></div>
 
     <script>

@@ -48,6 +48,11 @@ const isVertical = arrow === 'up' || arrow === 'down';
     white-space: pre-line;
     font-weight: 500;
   }
+  /* On the projector the notes are chinagraph pencil on the film: warm white */
+  :global(:root:not([data-mode])) .note {
+    color: #ffe6bd;
+    text-shadow: 0 0 0.5em rgb(0 0 0 / 0.5);
+  }
   .note__arrow {
     flex-shrink: 0;
     margin-top: 0.4rem;

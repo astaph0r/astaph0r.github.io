@@ -1,6 +1,6 @@
 ---
-title: Crypto Portfolio Tracker
-summary: Tracks a crypto portfolio against live prices from the WazirX exchange API, with Google OAuth sign-in and JWT sessions.
+title: WazirX Portfolio Manager
+summary: Tracks a crypto portfolio against live WazirX prices across 100+ assets, with Google sign-in and portfolio summaries in under 200ms.
 category: Fintech
 year: 2022
 role: Solo build

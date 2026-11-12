@@ -40,10 +40,14 @@ const data = {
     display: none;
     flex-direction: column;
     padding: 0;
-    border: 1px solid var(--color-rule-inverse);
+    --term-bg: #0a0807;
+    --term-fg: #f4eee5;
+    --term-faint: rgb(244 238 229 / 0.45);
+    --term-rule: rgb(244 238 229 / 0.14);
+    border: 1px solid var(--term-rule);
     border-radius: 6px;
-    background-color: var(--color-ink);
-    color: var(--color-paper);
+    background-color: var(--term-bg);
+    color: var(--term-fg);
     font-family: var(--font-mono);
     font-size: 0.8125rem;
     line-height: 1.55;
@@ -59,8 +63,8 @@ const data = {
     display: flex;
     justify-content: space-between;
     padding: 0.6rem 0.9rem;
-    border-bottom: 1px solid var(--color-rule-inverse);
-    color: var(--color-ink-faint);
+    border-bottom: 1px solid var(--term-rule);
+    color: var(--term-faint);
   }
   .term__close {
     color: inherit;
@@ -74,7 +78,7 @@ const data = {
     overscroll-behavior: contain;
   }
   .term__out :global(.cmd) {
-    color: var(--color-ink-faint);
+    color: var(--term-faint);
   }
   .term__out :global(.hl) {
     color: var(--color-accent);
@@ -83,7 +87,7 @@ const data = {
     display: flex;
     gap: 0.6rem;
     padding: 0.6rem 0.9rem 0.8rem;
-    border-top: 1px solid var(--color-rule-inverse);
+    border-top: 1px solid var(--term-rule);
   }
   .term__prompt {
     color: var(--color-accent);
@@ -99,6 +103,8 @@ const data = {
 
 <script>
   import { getLenis, onPage, scrollTo } from '../scripts/motion/core';
+  import { stocks } from '../scripts/film/model';
+  import { getMode, getSettings, resetSettings, setMode, setSettings } from '../scripts/film/state';
 
   type Data = {
     name: string;
@@ -118,16 +124,6 @@ const data = {
 
   const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-  function setDarkroom(on: boolean) {
-    const root = document.documentElement;
-    if (on) root.dataset.mode = 'darkroom';
-    else delete root.dataset.mode;
-    try {
-      localStorage.setItem('mode', on ? 'darkroom' : 'light');
-    } catch {
-      /* storage unavailable: mode lasts for this page view only */
-    }
-  }
 
   onPage(() => {
     const dialog = document.querySelector<HTMLDialogElement>('[data-terminal]');
@@ -181,6 +177,13 @@ const data = {
             'contact           how to reach me',
             'socials           elsewhere on the internet',
             'darkroom          safelight on / off',
+            'negative          view the page as a negative',
+            'paper             lights on: the page as a print',
+            'stock <name>      re-print photos on a film stock',
+            'expose <ev>       print exposure, -2 to +2 stops',
+            'enlarger          open the print controls (E)',
+            'grid              blueprint overlay (G)',
+            'reset             back to a neutral print',
             'develop           develop the current roll',
             'clear             clear the screen',
             'exit              close the terminal',
@@ -209,9 +212,61 @@ const data = {
       socials: () =>
         print(data.socials.map((s) => `<a class="hl" href="${escape(s.href)}" target="_blank" rel="noopener">${escape(s.label)}</a>`).join('  ')),
       darkroom: ([arg]) => {
-        const on = arg === 'off' ? false : arg === 'on' ? true : document.documentElement.dataset.mode !== 'darkroom';
-        setDarkroom(on);
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'darkroom';
+        setMode(on ? 'darkroom' : 'projector');
         print(on ? 'safelight on. mind the chemicals.' : 'lights on. your prints are safe.');
+      },
+      negative: ([arg]) => {
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'negative';
+        setMode(on ? 'negative' : 'projector');
+        print(on ? 'holding the page up to the light. orange mask and all.' : 'printed back to positive.');
+      },
+      paper: ([arg]) => {
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'paper';
+        setMode(on ? 'paper' : 'projector');
+        print(on ? 'lights on. a contact print, ink on paper.' : 'lights off. back to the projector.');
+      },
+      stock: ([arg]) => {
+        const current = getSettings().print;
+        const list = ['as-shot', ...stocks.map((s) => s.id)];
+        if (!arg) {
+          return print(
+            list
+              .map((id) => {
+                const s = stocks.find((x) => x.id === id);
+                const line = s ? `${id.padEnd(14)} ${s.name}, ${s.kind.toLowerCase()}, ISO ${s.iso}` : `${id.padEnd(14)} each frame on its own stock`;
+                return id === current ? `<span class="hl">* ${escape(line)}</span>` : `  ${escape(line)}`;
+              })
+              .join('\n') + '\n<span class="cmd">usage: stock &lt;id&gt;</span>',
+          );
+        }
+        const id = list.find((x) => x.startsWith(arg.toLowerCase()));
+        if (!id) return print(`stock: unknown film: ${escape(arg)}. try <span class="hl">stock</span>`);
+        setSettings({ print: id as 'as-shot' });
+        const s = stocks.find((x) => x.id === id);
+        print(s ? `re-printing every frame on ${escape(s.name)}. ${escape(s.note.toLowerCase())}` : 'back to as shot: every frame on its own stock.');
+      },
+      print: (args) => commands.stock(args),
+      expose: ([arg]) => {
+        const ev = Number(arg);
+        if (arg === undefined || Number.isNaN(ev)) return print(`exposure is ${getSettings().ev.toFixed(1)} EV. usage: expose +1`);
+        const clamped = Math.max(-2, Math.min(2, ev));
+        setSettings({ ev: clamped });
+        print(clamped > 0 ? `+${clamped} stops. brighter, softer shadows.` : clamped < 0 ? `${clamped} stops. denser, moodier.` : 'exposure back to box speed.');
+      },
+      enlarger: () => {
+        close();
+        document.dispatchEvent(new Event('enlarger:toggle'));
+      },
+      grid: () => {
+        close();
+        document.dispatchEvent(new Event('blueprint:toggle'));
+      },
+      blueprint: () => commands.grid([]),
+      reset: () => {
+        resetSettings();
+        setMode('projector');
+        print('neutral print, projector on.');
       },
       develop: () => {
         const { shot, of } = data.now.roll;
@@ -257,6 +312,9 @@ const data = {
         const [cmd, partial] = input.value.split(/\s+/);
         if (partial !== undefined && (cmd === 'cd' || cmd === 'open')) {
           const match = data.sections.find((s) => s.startsWith(partial));
+          if (match) input.value = `${cmd} ${match}`;
+        } else if (partial !== undefined && (cmd === 'stock' || cmd === 'print')) {
+          const match = ['as-shot', ...stocks.map((s) => s.id)].find((s) => s.startsWith(partial));
           if (match) input.value = `${cmd} ${match}`;
         } else {
           const match = Object.keys(commands).find((c) => c.startsWith(cmd ?? ''));

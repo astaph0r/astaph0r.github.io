@@ -1,0 +1,357 @@
+---
+/**
+ * The enlarger: a print-controls panel for tinkering with how the photos (and
+ * the page) are printed. Opens with E, the nav button, or `enlarger` in the
+ * terminal. Non-modal, so you can scroll the page while you adjust.
+ */
+import { stocks } from '../scripts/film/model';
+
+const sliders = [
+  { key: 'ev', label: 'Exposure', min: -2, max: 2, step: 1 / 3, hint: 'stops' },
+  { key: 'y', label: 'Y filter', min: -5, max: 5, step: 1, hint: '+ warmer' },
+  { key: 'm', label: 'M filter', min: -5, max: 5, step: 1, hint: '+ magenta' },
+  { key: 'halation', label: 'Halation', min: 0, max: 1, step: 0.05, hint: 'red bloom' },
+  { key: 'grain', label: 'Grain', min: 0, max: 2.5, step: 0.1, hint: 'overlay' },
+];
+const patches = ['#c99a7c', '#6d9cc9', '#5d8a4a', '#c0392b', '#e6c34a', '#8a5aa8'];
+---
+
+<aside class="enl" data-enlarger data-lenis-prevent hidden aria-label="Enlarger: print controls">
+  <header class="enl__head">
+    <p class="label">Enlarger <span class="text-ink-faint">&middot; print controls</span></p>
+    <button type="button" class="label enl__x" data-enlarger-close aria-label="Close enlarger">esc</button>
+  </header>
+
+  <fieldset class="enl__group">
+    <legend class="label enl__legend">Stock</legend>
+    <label class="enl__stock">
+      <input type="radio" name="print" value="as-shot" />
+      <span>As shot</span>
+      <span class="label text-ink-faint">each frame its own</span>
+    </label>
+    {stocks.map((s) => (
+      <label class="enl__stock">
+        <input type="radio" name="print" value={s.id} />
+        <span>{s.name}</span>
+        <span class="label text-ink-faint">{s.kind.replace(' negative', '')} &middot; {s.iso}</span>
+      </label>
+    ))}
+    <p class="enl__note" data-enl-note></p>
+  </fieldset>
+
+  <div class="enl__charts">
+    <figure>
+      <svg viewBox="0 0 120 70" class="enl__chart" data-enl-spectral aria-hidden="true"></svg>
+      <figcaption class="label">Spectral sens.</figcaption>
+    </figure>
+    <figure>
+      <svg viewBox="0 0 120 70" class="enl__chart" data-enl-curve aria-hidden="true"></svg>
+      <figcaption class="label">Print curve <span class="text-ink-faint">R G B</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="enl__group">
+    {sliders.map((s) => (
+      <label class="enl__slider">
+        <span class="label">{s.label}</span>
+        <input type="range" min={s.min} max={s.max} step={s.step} data-enl-slider={s.key} />
+        <output class="label" data-enl-out={s.key}></output>
+      </label>
+    ))}
+  </div>
+
+  <div class="enl__group">
+    <p class="label enl__legend">Test strip</p>
+    <div class="enl__strip film-img" data-enl-strip>
+      <div class="enl__ramp"></div>
+      <div class="enl__patches">{patches.map((c) => <span style={`background:${c}`}></span>)}</div>
+    </div>
+  </div>
+
+  <div class="enl__group">
+    <p class="label enl__legend">Room</p>
+    <div class="enl__modes" role="group" aria-label="Room lighting">
+      <button type="button" class="label" data-enl-mode="projector">Projector</button>
+      <button type="button" class="label" data-enl-mode="darkroom">Safelight</button>
+      <button type="button" class="label" data-enl-mode="negative">Negative</button>
+      <button type="button" class="label" data-enl-mode="paper">Paper</button>
+    </div>
+  </div>
+
+  <footer class="enl__foot label">
+    <button type="button" class="link-line" data-enl-reset>Reset</button>
+    <a class="link-line text-ink-faint" href="https://github.com/andreavolpato/spektrafilm" target="_blank" rel="noopener"
+      >Model after spektrafilm &#8599;</a
+    >
+  </footer>
+</aside>
+
+<style>
+  .enl {
+    position: fixed;
+    z-index: 70;
+    left: var(--spacing-gutter);
+    bottom: var(--spacing-gutter);
+    width: min(21rem, calc(100vw - 2 * var(--spacing-gutter)));
+    max-height: calc(100svh - var(--spacing-nav) - 2 * var(--spacing-gutter));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 1rem 1rem;
+    border: 1px solid var(--color-rule);
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--color-paper) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--color-ink);
+    box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.4);
+    font-size: 0.875rem;
+  }
+  .enl[hidden] {
+    display: none;
+  }
+  .enl__head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-inline: -1rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--color-rule);
+    background-color: var(--color-paper);
+  }
+  .enl__x {
+    color: var(--color-ink-faint);
+    cursor: pointer;
+  }
+  .enl__group {
+    margin-top: 1rem;
+    border: 0;
+    padding: 0;
+  }
+  .enl__legend {
+    margin-bottom: 0.5rem;
+    color: var(--color-ink-faint);
+  }
+  .enl__stock {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--color-rule);
+    cursor: pointer;
+  }
+  .enl__stock input {
+    accent-color: var(--color-accent);
+  }
+  .enl__stock:has(input:checked) > span:nth-of-type(1) {
+    font-style: italic;
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+  .enl__note {
+    margin-top: 0.5rem;
+    min-height: 2.6em;
+    font-family: var(--font-hand);
+    font-size: 1.15rem;
+    line-height: 1.1;
+    color: var(--color-accent);
+  }
+  .enl__charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+  }
+  .enl__charts figcaption {
+    margin-top: 0.35rem;
+    font-size: 0.625rem;
+  }
+  .enl__chart {
+    width: 100%;
+    border: 1px solid var(--color-rule);
+    background-color: var(--color-paper-deep);
+  }
+  .enl__slider {
+    display: grid;
+    grid-template-columns: 4.6rem 1fr 3.4rem;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.2rem 0;
+  }
+  .enl__slider output {
+    text-align: right;
+    color: var(--color-ink-soft);
+  }
+  .enl__slider input {
+    width: 100%;
+    accent-color: var(--color-ink);
+  }
+  .enl__strip {
+    border: 1px solid var(--color-rule);
+  }
+  .enl__ramp {
+    height: 1.25rem;
+    background: linear-gradient(90deg, #000, #fff);
+  }
+  .enl__patches {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .enl__patches span {
+    height: 1.25rem;
+  }
+  .enl__modes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--color-ink);
+  }
+  .enl__modes button {
+    padding: 0.45rem 0;
+    cursor: pointer;
+  }
+  .enl__modes button + button {
+    border-left: 1px solid var(--color-ink);
+  }
+  .enl__modes button[aria-pressed="true"] {
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+  }
+  .enl__foot {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 1.25rem;
+  }
+  .enl__foot button {
+    cursor: pointer;
+  }
+</style>
+
+<script>
+  import { onPage } from '../scripts/motion/core';
+  import { channelGains, effectiveHalation, response, sensitivity, type PrintSettings } from '../scripts/film/model';
+  import { getMode, getSettings, isTyping, pageStock, resetSettings, setMode, setSettings, subscribe, type Mode } from '../scripts/film/state';
+
+  const colours = { r: '#d4441c', g: '#3f8a4f', b: '#3f6fb5', k: 'currentColor' };
+
+  const fmt: Record<string, (v: number) => string> = {
+    ev: (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`,
+    y: (v) => (v > 0 ? `+${v}` : `${v}`),
+    m: (v) => (v > 0 ? `+${v}` : `${v}`),
+    halation: (v) => `${Math.round(v * 100)}%`,
+    grain: (v) => `${v.toFixed(1)}×`,
+  };
+
+  function spectralPath(s: PrintSettings) {
+    const stock = pageStock(s);
+    return stock.spectral
+      .map(({ peak, width, channel }) => {
+        const pts = Array.from({ length: 61 }, (_, i) => {
+          const nm = 400 + i * 5;
+          return `${(i * 2).toFixed(1)},${(66 - 58 * sensitivity(peak, width, nm)).toFixed(1)}`;
+        });
+        return `<path d="M${pts.join('L')}" fill="none" stroke="${colours[channel]}" stroke-width="1.2" />`;
+      })
+      .join('');
+  }
+
+  function curvePath(s: PrintSettings) {
+    const stock = pageStock(s);
+    const gains = channelGains(s);
+    const mono = stock.saturation === 0;
+    const grid = [30, 60, 90].map((x) => `<line x1="${x}" y1="0" x2="${x}" y2="70" stroke="currentColor" stroke-opacity=".12" />`).join('');
+    const lines = (mono ? [1] : gains).map((g, c) => {
+      const pts = Array.from({ length: 41 }, (_, i) => {
+        const x = i / 40;
+        return `${(x * 120).toFixed(1)},${(68 - 64 * response(stock, x, mono ? gains[1] : g)).toFixed(1)}`;
+      });
+      const col = mono ? colours.k : [colours.r, colours.g, colours.b][c];
+      return `<path d="M${pts.join('L')}" fill="none" stroke="${col}" stroke-width="1.2" stroke-opacity=".9" />`;
+    });
+    return grid + lines.join('');
+  }
+
+  onPage(() => {
+    const panel = document.querySelector<HTMLElement>('[data-enlarger]');
+    if (!panel) return;
+    const note = panel.querySelector<HTMLElement>('[data-enl-note]')!;
+    const spectral = panel.querySelector<SVGElement>('[data-enl-spectral]')!;
+    const curve = panel.querySelector<SVGElement>('[data-enl-curve]')!;
+    const strip = panel.querySelector<HTMLElement>('[data-enl-strip]')!;
+    const radios = panel.querySelectorAll<HTMLInputElement>('input[name="print"]');
+    const ranges = panel.querySelectorAll<HTMLInputElement>('[data-enl-slider]');
+    const modeBtns = panel.querySelectorAll<HTMLButtonElement>('[data-enl-mode]');
+
+    const render = (s: PrintSettings) => {
+      const stock = pageStock(s);
+      radios.forEach((r) => (r.checked = r.value === s.print));
+      note.textContent = s.print === 'as-shot' ? 'Every frame printed on the stock it was shot on.' : stock.note;
+      ranges.forEach((r) => {
+        const key = r.dataset.enlSlider as keyof PrintSettings;
+        const v = key === 'halation' ? effectiveHalation(stock, s) : (s[key] as number);
+        r.value = String(v);
+        const out = panel.querySelector(`[data-enl-out="${key}"]`);
+        if (out) out.textContent = fmt[key](v);
+      });
+      strip.dataset.stock = stock.id;
+      spectral.innerHTML = spectralPath(s);
+      curve.innerHTML = curvePath(s);
+      const mode = getMode();
+      modeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.enlMode === mode)));
+    };
+
+    const open = () => {
+      panel.hidden = false;
+      render(getSettings());
+    };
+    const close = () => (panel.hidden = true);
+    const toggle = () => (panel.hidden ? open() : close());
+
+    const onChange = (e: Event) => {
+      const t = e.target as HTMLInputElement;
+      if (t.name === 'print') setSettings({ print: t.value as PrintSettings['print'] });
+    };
+    const onInput = (e: Event) => {
+      const t = e.target as HTMLInputElement;
+      const key = t.dataset.enlSlider as keyof PrintSettings | undefined;
+      if (key) setSettings({ [key]: Number(t.value) });
+    };
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (t.closest('[data-enlarger-open]')) toggle();
+      else if (t.closest('[data-enlarger-close]')) close();
+      else if (t.closest('[data-enl-reset]')) {
+        resetSettings();
+        setMode('projector');
+      } else {
+        const m = t.closest<HTMLElement>('[data-enl-mode]');
+        if (m) setMode(m.dataset.enlMode as Mode);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !panel.hidden) close();
+      if (isTyping(e) || document.querySelector('dialog[open]')) return;
+      if (e.key === 'e' || e.key === 'E') toggle();
+    };
+    const onToggleEvent = () => toggle();
+
+    const unsubscribe = subscribe((s) => !panel.hidden && render(s));
+    panel.addEventListener('change', onChange);
+    panel.addEventListener('input', onInput);
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('enlarger:toggle', onToggleEvent);
+    return () => {
+      unsubscribe();
+      panel.removeEventListener('change', onChange);
+      panel.removeEventListener('input', onInput);
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('enlarger:toggle', onToggleEvent);
+    };
+  });
+
+</script>

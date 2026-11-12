@@ -5,23 +5,24 @@
 
 export const site = {
   name: 'Ankit',
+  fullName: 'Ankit Bhanja',
   handle: 'astaph0r',
   role: 'Full Stack AI Engineer',
   /** Hero headline. <em> renders in serif italic. */
   headline: 'Building <em>useful</em> AI, end to end.',
   /** One or two sentences under the headline. */
   intro:
-    'Full stack AI engineer in Delhi. I build the whole path: retrieval pipelines and LLM services, the APIs behind them, and the interfaces people actually use.',
+    'AI engineer in Delhi. I build LLM products at a behavioural-science startup: retrieval, agent workflows, and the product around them. Before that, a little over two years of backend and cloud work at Incedo.',
   /** About statement, revealed word by word as you scroll. */
   manifesto:
-    'I like the unglamorous middle of AI products: turning messy documents into clean, searchable data, keeping APIs fast under load, and making sure the message actually gets delivered. Good AI feels simple to the person using it. Most of my work is the plumbing that makes that true.',
+    'I came to software from electrical engineering, spent two years on backend systems, and now work mostly with language models. The approach hasn’t changed much: get it working, measure it, then make it dependable. The demo is the easy part. Most of my time goes into what comes after it: evals, edge cases, latency, and output a person can actually trust.',
   description:
-    'Ankit (astaph0r) is a full stack AI engineer in Delhi building RAG pipelines, LLM services, serverless APIs and the interfaces on top.',
+    'Ankit Bhanja (astaph0r) is an AI engineer in Delhi building LLM products: RAG, LangGraph agents and the full-stack work around them. Previously a software engineer at Incedo.',
   url: 'https://astaph0r.github.io', // PLACEHOLDER: confirm production URL
-  email: 'hello@example.com', // PLACEHOLDER: public contact email
+  email: 'ankit.bhanja.2501@gmail.com',
   location: 'Delhi',
   timezone: 'Asia/Kolkata',
-  availability: 'Open to new work', // PLACEHOLDER: confirm
+  availability: 'Happy to talk shop',
 } as const;
 
 export const nav = [
@@ -33,7 +34,7 @@ export const nav = [
 
 export const socials = [
   { label: 'GitHub', href: 'https://github.com/astaph0r' },
-  { label: 'LinkedIn', href: 'https://linkedin.com' }, // PLACEHOLDER: profile URL
+  { label: 'LinkedIn', href: 'https://www.linkedin.com/in/ankitbhanja99' },
 ] as const;
 
 export interface Role {
@@ -45,23 +46,41 @@ export interface Role {
   highlights?: string[];
 }
 
-// From the resume bullets. PLACEHOLDER: company names and dates.
 export const experience: Role[] = [
   {
-    title: 'Full Stack AI Engineer',
-    company: 'Company', // PLACEHOLDER
-    start: 'Year', // PLACEHOLDER
+    title: 'AI Engineer',
+    company: 'Behavioural-science startup', // add the company name if you want it public
+    start: 'May 2026',
     end: null,
-    summary: 'AI services, event-driven backends on AWS, and the React front ends on top.',
+    summary: 'Small team, early product. I own much of the LLM side of a behavioural-science product, from rough prototype to production.',
     highlights: [
-      'Built a FastAPI service with LangChain, embeddings and pgvector for structured extraction and RAG search over unstructured documents.',
-      'Reached 99.9% notification delivery and cut end-to-end latency by 40% with an SQS / SNS / SES pipeline, idempotent processing and DLQ recovery.',
-      'Kept API latency in the tens of milliseconds at peak with serverless workflow services on Lambda, API Gateway and Spring Boot.',
-      'Secured high-traffic data flows with envelope encryption (AWS KMS) at under 50ms overhead.',
-      'Cut cold-start and hot-reload times by over 90% by moving the front end from Webpack to Vite; shipped a Recharts metrics dashboard.',
+      'Build RAG pipelines that ground model answers in the product’s domain content, and keep reworking chunking, retrieval and prompts as we learn what people actually ask.',
+      'Design multi-step agent workflows in LangGraph: explicit state, tool calls, branching and retries, so behaviour stays predictable instead of living in one long prompt.',
+      'Turn behavioural-science ideas into product features alongside the people who know the domain, including deciding what the model should not do.',
+      'Work across the stack as the product needs it: Python services and APIs, evaluation scripts, and the interfaces on top.',
+    ],
+  },
+  {
+    title: 'Software Engineer',
+    company: 'Incedo Inc., Pune',
+    start: 'Jan 2024',
+    end: 'Apr 2026',
+    summary: 'Backend and cloud work on serverless AWS systems, with front-end work along the way.',
+    highlights: [
+      'Built serverless workflow APIs on Lambda, API Gateway and SQS that stayed in the tens of milliseconds under peak load.',
+      'Designed a notification service on SQS, SNS and SES: 99.9% delivery success and 40% lower end-to-end latency.',
+      'Implemented KMS-backed envelope encryption for high-traffic data flows, keeping cryptographic overhead under 50ms at peak.',
+      'Wrote a Python / FastAPI service that parses resumes into structured, searchable data using entity extraction.',
+      'Moved the front end from Webpack to Vite (startup and reloads over 90% faster) and built a Recharts metrics dashboard in React.',
     ],
   },
 ];
+
+/** Shown under the roles as a single "before that" line. */
+export const background = {
+  education: 'B.Tech, Electrical & Electronics Engineering, VIT Vellore, 2019–2023',
+  extras: ['AWS Certified Cloud Practitioner', 'Design Head, IEEE-PCS student chapter (2021)'],
+};
 
 export interface Capability {
   area: string;
@@ -69,22 +88,22 @@ export interface Capability {
 }
 
 export const capabilities: Capability[] = [
-  { area: 'AI', items: ['LangChain', 'RAG', 'Embeddings', 'pgvector'] },
-  { area: 'Backend', items: ['Python / FastAPI', 'Java / Spring Boot', 'Node.js'] },
-  { area: 'Cloud', items: ['AWS Lambda', 'API Gateway', 'SQS / SNS / SES', 'KMS'] },
-  { area: 'Frontend', items: ['React', 'TypeScript', 'Vite', 'Recharts'] },
+  { area: 'AI', items: ['LLM products', 'RAG', 'LangGraph', 'LangChain', 'Prompts & evals'] },
+  { area: 'Backend', items: ['Python / FastAPI', 'Node.js / TypeScript', 'Java', 'C# / ASP.NET', 'PostgreSQL', 'MongoDB'] },
+  { area: 'Cloud', items: ['AWS Lambda', 'API Gateway', 'SQS / SNS / SES', 'KMS / IAM', 'Docker'] },
+  { area: 'Frontend', items: ['React', 'Redux', 'Vite', 'Recharts'] },
 ];
 
 /** Words for the scroll-driven type band. */
 export const bands = [
-  ['RAG pipelines', 'LLM services', 'Serverless APIs', 'Event-driven systems'],
-  ['Interfaces', 'Observability', 'Encryption', 'Film photography'],
+  ['RAG pipelines', 'Agent workflows', 'LLM products', 'Serverless APIs'],
+  ['Behavioural science', 'Event-driven systems', 'Interfaces', 'Film photography'],
 ];
 
 /** The "Now" strip. Update every month or so; `updated` is shown on the page. */
 export const now = {
   updated: '2026-11', // YYYY-MM
-  building: 'This portfolio, in public',
+  building: 'LangGraph agents for a behavioural-science product, and this site on weekends',
   reading: 'Book title — Author', // PLACEHOLDER
   listening: 'Album — Artist', // PLACEHOLDER
   roll: {

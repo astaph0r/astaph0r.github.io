@@ -1,6 +1,6 @@
 ---
 import FrameLabel from './FrameLabel.astro';
-import { experience } from '../data/site';
+import { background, experience } from '../data/site';
 ---
 
 <section id="experience" class="scroll-mt-nav py-section" data-experience>
@@ -37,6 +37,14 @@ import { experience } from '../data/site';
         </li>
       ))}
     </ol>
+
+    <div class="mt-10 grid gap-3 md:grid-cols-12 md:gap-8" data-reveal="fade">
+      <p class="label pt-1 text-ink-faint md:col-span-4">Before that</p>
+      <div class="text-ink-soft md:col-span-8">
+        <p>{background.education}</p>
+        <p class="label mt-3 text-ink-faint">{background.extras.join(' · ')}</p>
+      </div>
+    </div>
   </div>
 </section>
 

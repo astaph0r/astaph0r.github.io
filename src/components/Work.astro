@@ -18,6 +18,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
       <div class="md:sticky md:top-[calc(var(--spacing-nav)+3rem)]">
         <FrameLabel n={2}>Selected work</FrameLabel>
         <h2 class="mt-6 font-serif text-h2" data-reveal="lines">Things I&rsquo;ve <em>built</em></h2>
+        <p class="mt-6 max-w-xs text-ink-soft" data-reveal="fade">
+          Side projects, old and new. Most of my day-job work is private, so it lives under Experience.
+        </p>
 
         <div class="mt-16 hidden items-end gap-3 md:flex" aria-hidden="true">
           <span class="work__counter font-serif text-h2">
@@ -90,7 +93,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .work__media {
     aspect-ratio: 4 / 3;
     overflow: clip;
-    background-color: var(--color-paper-deep);
+    background-color: color-mix(in srgb, var(--color-paper) 45%, transparent);
+    border: 1px solid var(--color-rule);
   }
   .work__media-inner {
     height: 100%;

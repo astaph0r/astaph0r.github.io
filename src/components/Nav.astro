@@ -14,6 +14,9 @@ import { nav, site } from '../data/site';
       </nav>
 
       <div class="flex items-center gap-6">
+        <button type="button" class="label link-line py-1" data-enlarger-open aria-label="Open the enlarger (print controls)" title="Print controls (E)">
+          <span aria-hidden="true" class="text-accent">&#9680;</span> Print
+        </button>
         <p class="label hidden text-ink-soft sm:block">
           {site.location} <span data-clock data-tz={site.timezone}>--:--</span>
         </p>
