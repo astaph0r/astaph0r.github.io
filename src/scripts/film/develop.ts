@@ -169,8 +169,9 @@ export interface Renderer {
   render(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, seed: number, settings: PrintSettings): Promise<FrameStills | null>;
   /** Re-bake only the positive (the print settings changed). */
   rebakePositive(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, settings: PrintSettings): Promise<{ url: string; bitmap: ImageBitmap; key: string } | null>;
-  /** Bake one positive at an explicit pixel size (cssW = on-screen width, for grain/halation scale). Not capped by MAX_WIDTH. */
-  renderPositive(img: HTMLImageElement, film: StockId, px: { w: number; h: number }, cssW: number, settings: PrintSettings): Promise<string | null>;
+  /** Bake one still at an explicit pixel size (cssW = on-screen width, for grain/halation scale). Not capped by MAX_WIDTH.
+   *  `mode`: 4 = positive (default), 2 = negative. */
+  renderPositive(img: HTMLImageElement, film: StockId, px: { w: number; h: number }, cssW: number, settings: PrintSettings, mode?: 2 | 4): Promise<string | null>;
   destroy(): void;
 }
 
@@ -391,7 +392,7 @@ export function createRenderer(): Renderer {
       }
     },
 
-    async renderPositive(img, film, px, cssW, settings) {
+    async renderPositive(img, film, px, cssW, settings, mode = 4) {
       if (!init()) return null;
       let tex: WebGLTexture | null = null;
       try {
@@ -402,7 +403,7 @@ export function createRenderer(): Renderer {
         tex = b.tex;
         bm.close();
         setStock(film, settings);
-        const blob = await still(4, b.scale, 0);
+        const blob = await still(mode, b.scale, 0);
         gl.deleteTexture(tex);
         return blob ? URL.createObjectURL(blob) : null;
       } catch {

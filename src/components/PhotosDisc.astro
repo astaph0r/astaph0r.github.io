@@ -5,7 +5,8 @@
  * turns it one notch per frame, bringing a frame to the gate on its visible
  * left side, where that frame develops on the disc: blank emulsion, the
  * developer's ripple, the latent image, the negative. Frames already passed stay
- * developed. Beside the disc a paper print of the frame comes up from white;
+ * developed. Beside the disc the print appears as a negative and a linear,
+ * soft-edged sweep turns it into the positive (the strip's stage 05);
  * clicking it (or the frame at the gate) opens the full-screen memory view.
  * Portrait shots sit sideways on the disc, as they do on real film.
  *
@@ -85,6 +86,7 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       <figure class="sheet" data-sheet={i} data-film={p.film} data-place={p.place} data-year={p.year} aria-hidden={i ? 'true' : 'false'}>
         <button type="button" class="sheet__btn" data-sheet-open={i} tabindex={i ? -1 : 0} aria-label={`Enlarge: ${p.alt}`}>
           <Image src={img} alt={p.alt} widths={[600, 1000, 1600, 2560]} width={1600} sizes="(min-width: 720px) 50vw, 90vw" quality={85} class="sheet__img" draggable="false" />
+          <img class="sheet__neg" alt="" aria-hidden="true" draggable="false" />
         </button>
         <figcaption class="sheet__cap label">{pad(i + 1)}A &#9656; {p.film} &middot; {p.place} {p.year}</figcaption>
       </figure>
@@ -253,6 +255,27 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
     display: block;
     padding: 0;
     cursor: zoom-in;
+  }
+  /* the print's negative, swept away left to right to leave the positive (--sw 0 -> 1) */
+  .sheet__btn {
+    position: relative;
+  }
+  .sheet__neg {
+    --sw: 0;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(90deg, transparent calc((var(--sw) * 1.45 - 0.45) * 100%), #000 calc(var(--sw) * 145%));
+    mask-image: linear-gradient(90deg, transparent calc((var(--sw) * 1.45 - 0.45) * 100%), #000 calc(var(--sw) * 145%));
+  }
+  .sheet__neg:not([src]) {
+    visibility: hidden;
+  }
+  .sheet__neg.is-css {
+    filter: invert(1) sepia(0.5) saturate(1.6) hue-rotate(-12deg) contrast(0.8);
   }
   .sheet__btn:focus-visible {
     outline: 1px solid var(--color-accent);
@@ -540,28 +563,70 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       timelines.set(k, tl);
     }
 
-    // ---- The print beside the disc: from blank paper, shadows first, colour last ----
+    // ---- The print beside the disc: it appears as a negative, then a linear soft-edged sweep
+    //      (left to right, like the strip's stage 05) turns it into the positive ----
+    const negBaked: (Promise<void> | undefined)[] = [];
+    function bakePrintNeg(i: number): Promise<void> {
+      const done = negBaked[i];
+      if (done) return done;
+      negBaked[i] = (async () => {
+        const sheet = sheets[i];
+        const pos = sheet.querySelector<HTMLImageElement>('.sheet__img')!;
+        const neg = sheet.querySelector<HTMLImageElement>('.sheet__neg')!;
+        const src = wins[i].dataset.src!;
+        let url: string | null = null;
+        try {
+          if (rend.supported && motion) {
+            const img = await loadImg(src);
+            // the print's own aspect, at its on-screen size (laid out even while hidden)
+            const ar = (pos.naturalWidth || img.naturalWidth) / (pos.naturalHeight || img.naturalHeight);
+            const cssW = Math.max(pos.clientWidth, 320);
+            const dpr = Math.min(devicePixelRatio || 1, 2);
+            const w = Math.round(Math.min(img.naturalWidth, cssW * dpr));
+            url = await rend.renderPositive(img, wins[i].dataset.stock as StockId, { w, h: Math.round(w / ar) }, cssW, getSettings(), 2);
+          }
+        } catch {
+          /* fall back below */
+        }
+        if (dead) return;
+        if (url) {
+          urls.push(url);
+          neg.src = url;
+        } else {
+          neg.classList.add('is-css');
+          neg.src = pos.currentSrc || pos.src;
+        }
+        await neg.decode().catch(() => {});
+      })();
+      return negBaked[i]!;
+    }
+
     let shown = -1;
-    function showPrint(i: number) {
+    let sweep: gsap.core.Tween | null = null;
+    async function showPrint(i: number) {
       if (i === shown) return;
       const out = sheets[shown];
       const inn = sheets[i];
+      const neg = inn.querySelector<HTMLElement>('.sheet__neg')!;
       if (out) {
         gsap.to(out, { opacity: 0, y: 10, duration: motion ? 0.35 : 0, ease: 'power2.in', onComplete: () => out.classList.remove('is-on') });
         out.setAttribute('aria-hidden', 'true');
         out.querySelector('button')!.tabIndex = -1;
       }
       shown = i;
+      sweep?.kill();
+      if (!motion) {
+        gsap.set(neg, { '--sw': 1 });
+      } else {
+        gsap.set(neg, { '--sw': 0 });
+        await bakePrintNeg(i);
+        if (dead || shown !== i) return;
+      }
       inn.classList.add('is-on');
       inn.setAttribute('aria-hidden', 'false');
       inn.querySelector('button')!.tabIndex = 0;
-      const img = inn.querySelector('img')!;
-      gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, delay: motion ? 0.2 : 0, ease: 'power2.out' });
-      gsap.fromTo(
-        img,
-        { filter: 'brightness(2.4) contrast(0.2) saturate(0)' },
-        { filter: 'brightness(1) contrast(1) saturate(1)', duration: motion ? 2.2 : 0, delay: motion ? 0.3 : 0, ease: 'power2.out', clearProps: 'filter' },
-      );
+      gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, ease: 'power2.out' });
+      if (motion) sweep = gsap.to(neg, { '--sw': 1, duration: 2.6, delay: 0.45, ease: 'sine.inOut' });
     }
 
     // ---- Turning the disc ----
@@ -582,7 +647,7 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
         if (target !== index || dead) return;
         develop(target);
         showPrint(target);
-        [target + 1, target - 1, target + 2].filter((k) => k >= 0 && k <= last).forEach((k) => bake(k));
+        [target + 1, target - 1, target + 2].filter((k) => k >= 0 && k <= last).forEach((k) => bake(k).then(() => bakePrintNeg(k)));
       });
     }
     let stepTo = (i: number) => turn(i);
