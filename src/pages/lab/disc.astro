@@ -1,345 +1,264 @@
 ---
 /**
  * LAB: the photos as a Kodak Disc negative (not linked from the site).
- * A flat disc of orange-based colour negative with 15 frames around a metal
- * hub. It turns one notch per step, bringing a frame to the gate at the top;
- * beside it a paper print of that frame comes up from white, like a print in
- * the developer tray. Frames past the last shot are unexposed (clear base).
+ * A big disc hangs two thirds off the right edge of the screen. It turns one
+ * notch per step, bringing a frame to the gate on its visible (left) side,
+ * where that frame develops on the disc: blank emulsion, the developer's
+ * ripple, the latent image, the negative (optionally on to the print). Frames
+ * already passed stay developed. Beside the disc a paper print of the frame
+ * comes up from white. Stills come from the same offline renderer as the strip.
  */
-import { Image } from 'astro:assets';
+import { getImage, Image } from 'astro:assets';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { photoImage, photos } from '../../data/photos';
+import { stockFor } from '../../scripts/film/model';
 
 const SLOTS = 15;
 const STEP = 360 / SLOTS;
 const pad = (n: number) => String(n).padStart(2, '0');
-const shots = photos.flatMap((p) => {
-  const img = photoImage(p);
-  return img ? [{ p, img }] : [];
-}).slice(0, SLOTS);
-const slots = Array.from({ length: SLOTS }, (_, k) => ({ k, shot: shots[k] }));
+const shots = photos
+  .flatMap((p) => {
+    const img = photoImage(p);
+    return img ? [{ p, img }] : [];
+  })
+  .slice(0, SLOTS);
+const srcs = await Promise.all(shots.map((s) => getImage({ src: s.img, width: 900, format: 'webp', quality: 85 })));
+
+// ---- Disc geometry, in units where the radius is 100 (angles clockwise from 12 o'clock) ----
+const P = (r: number, deg: number) => {
+  const t = (deg * Math.PI) / 180;
+  return `${(r * Math.sin(t)).toFixed(2)},${(-r * Math.cos(t)).toFixed(2)}`;
+};
+// frames run anticlockwise, so turning the disc clockwise brings the next one up to the gate
+const slotAngle = (k: number) => -k * STEP;
+
+// Outer rim: one flat tab per frame, a small notch cut between tabs
+let rim = `M ${P(98, -10.4)}`;
+for (let i = 0; i < SLOTS; i++) {
+  const c = i * STEP;
+  rim += ` L ${P(98, c + 10.4)} L ${P(90.5, c + 10.4)} A 90.5 90.5 0 0 1 ${P(90.5, c + 13.6)} L ${P(98, c + 13.6)}`;
+}
+rim += ' Z';
+const cells = Array.from({ length: SLOTS }, (_, i) => {
+  const c = i * STEP;
+  return [P(95.5, c - 10.2), P(95.5, c + 10.2), P(59.5, c + 10.2), P(59.5, c - 10.2)].join(' ');
+});
+const band = Array.from({ length: SLOTS }, (_, i) => P(58.5, i * STEP + 12)).join(' ');
+
+// Barcode arc on the inner band
+const rng = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const r = rng(904);
+const bars: string[] = [];
+for (let th = -64; th < 64; ) {
+  const w = r() < 0.5 ? 0.45 : 1.1;
+  bars.push([P(45.5, th), P(54, th), P(54, th + w), P(45.5, th + w)].join(' '));
+  th += w + 0.75 + r() * 0.4;
+}
+const codes = Array.from({ length: SLOTS }, (_, k) => ({ k, a: slotAngle(k) - 12 }));
+const tabs = Array.from({ length: SLOTS }, (_, k) => ({ n: k + 1, a: slotAngle(k) }));
+const keyX = (11.5 * Math.sin((-38 * Math.PI) / 180)).toFixed(2);
+const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
 ---
 
 <BaseLayout title="Lab: disc film">
-  <main class="lab">
-    <header class="container-site">
-      <p class="label text-ink-faint"><span class="text-accent">LAB</span> &#9656; Strip variants</p>
-      <h1 class="font-display text-h2 mt-4">Kodak <em>Disc</em></h1>
-      <p class="mt-4 max-w-xl text-ink-soft">
-        Fifteen frames on a spinning disc of negative. Turn it with &larr; / &rarr;, the wheel, by dragging the disc, or
-        click a frame. The frame at the gate is printed alongside.
+  <main class="stage" data-stage>
+    <header class="hud">
+      <p class="label text-ink-faint">
+        <span class="text-accent">LAB</span> &#9656; Strip variants &middot;
+        <a href="/lab/backlight" class="link-line">Backlit strip</a>
       </p>
-      <div class="lab__ctl label">
-        <button type="button" data-toggle="cartridge" aria-pressed="false">Cartridge</button>
-        <button type="button" data-toggle="lit" aria-pressed="true">Light behind disc</button>
-        <a href="/lab/backlight" class="link-line text-ink-faint">Backlit strip &rarr;</a>
+      <h1 class="font-display hud__title">Kodak <em>Disc</em></h1>
+      <div class="hud__ctl label">
+        <span class="text-ink-faint">Disc ends as</span>
+        <button type="button" data-finish="neg" aria-pressed="true">Negative</button>
+        <button type="button" data-finish="pos" aria-pressed="false">Positive</button>
+        <button type="button" data-replay>&#8635; Replay</button>
       </div>
+      <p class="hud__hint label text-ink-faint">&uarr; &darr; / wheel / drag the disc / click a frame</p>
     </header>
 
-    <div class="stage container-site">
-      <div class="disc-wrap" data-wrap data-lenis-prevent tabindex="0" role="region" aria-roledescription="carousel" aria-label="Disc negative: left and right arrows turn it one frame">
-        <div class="lightbox" aria-hidden="true"></div>
-        <div class="disc" data-disc>
-          <svg class="disc__print" viewBox="-100 -100 200 200" aria-hidden="true">
-            <defs>
-              <path id="rim" d="M 0,-93 a 93,93 0 1,1 -0.01,0" />
-            </defs>
-            <text class="rimtext"><textPath href="#rim">KODACOLOR HR DISC 200 &#9656; 15 EXP &#9656; KODAK &#9656; CAT 154 &#9656; KODACOLOR HR DISC 200 &#9656; 15 EXP &#9656; KODAK &#9656;</textPath></text>
-          </svg>
-          {slots.map(({ k, shot }) => (
-            <div class="slot" style={`--a:${(k * STEP).toFixed(2)}deg`}>
-              <button
-                type="button"
-                class:list={['nframe', { 'nframe--blank': !shot }]}
-                data-nframe={k}
-                tabindex="-1"
-                aria-label={shot ? `Frame ${k + 1}: ${shot.p.alt}` : `Frame ${k + 1}: unexposed`}
-                disabled={!shot}
-              >
-                {shot && (
-                  <Image src={shot.img} alt="" width={420} widths={[240, 420]} sizes="12vw" class="nframe__img" draggable="false" />
-                )}
-              </button>
-              <span class="slot__num" aria-hidden="true">{k + 1}</span>
-            </div>
-          ))}
-          <div class="hub" aria-hidden="true">
-            <div class="hub__key"></div>
-          </div>
-        </div>
-        <svg class="cart" viewBox="-116 -116 232 232" aria-hidden="true">
-          <path
-            fill-rule="evenodd"
-            d="M -98,-112 H 98 a 14,14 0 0 1 14,14 V 98 a 14,14 0 0 1 -14,14 H -98 a 14,14 0 0 1 -14,-14 V -98 a 14,14 0 0 1 14,-14 Z
-               M -18,-90 H 18 V -59 H -18 Z
-               M 0,-20 a 20,20 0 1,0 0.01,0 Z"
-          />
-          <text x="0" y="66" class="cart__brand">KODAK DISC</text>
-          <text x="0" y="79" class="cart__sub">KODACOLOR HR 200 &#183; 15</text>
-        </svg>
-        <div class="gate" aria-hidden="true"><span>&#9660;</span></div>
-      </div>
-
-      <div class="prints" data-prints>
-        {shots.map(({ p, img }, i) => (
-          <figure class="sheet" data-sheet={i} aria-hidden={i ? 'true' : 'false'}>
-            <Image src={img} alt={p.alt} widths={[600, 1000, 1600]} width={1600} sizes="(min-width: 900px) 42vw, 90vw" quality={85} class="sheet__img" draggable="false" />
-            <figcaption class="sheet__cap label">{pad(i + 1)} &#9656; Disc &middot; {p.place} {p.year}</figcaption>
-          </figure>
-        ))}
-      </div>
+    <div class="prints" data-prints>
+      {shots.map(({ p, img }, i) => (
+        <figure class="sheet" data-sheet={i} aria-hidden={i ? 'true' : 'false'}>
+          <Image src={img} alt={p.alt} widths={[600, 1000, 1600]} width={1600} sizes="(min-width: 720px) 50vw, 90vw" quality={85} class="sheet__img" draggable="false" />
+          <figcaption class="sheet__cap label">{pad(i + 1)} &#9656; Disc &middot; {p.place} {p.year}</figcaption>
+        </figure>
+      ))}
     </div>
-    <p class="label text-ink-faint lab__count" data-count></p>
+
+    <div class="disc-shadow" aria-hidden="true"></div>
+    <div class="disc" data-disc data-lenis-prevent tabindex="0" role="region" aria-roledescription="carousel" aria-label="Disc negative: up and down arrows turn it one frame">
+      <svg class="disc__svg" viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <radialGradient id="base" r="0.5">
+            <stop offset="0.55" stop-color="#b98548" />
+            <stop offset="0.86" stop-color="#a06c33" />
+            <stop offset="1" stop-color="#7f5224" />
+          </radialGradient>
+          <linearGradient id="cell" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4a2b12" />
+            <stop offset="1" stop-color="#3a210d" />
+          </linearGradient>
+          <path id="inner" d={`M ${P(50, 252)} A 50 50 0 0 0 ${P(50, 108)}`} />
+        </defs>
+        <path d={rim} fill="url(#base)" />
+        <path d={rim} fill="none" stroke="#5b3714" stroke-width="0.5" opacity="0.6" />
+        {cells.map((pts) => <polygon points={pts} fill="url(#cell)" opacity="0.92" />)}
+        <polygon points={band} fill="#c29257" />
+        <polygon points={band} fill="none" stroke="#6f4719" stroke-width="0.5" opacity="0.7" />
+        {bars.map((pts) => <polygon points={pts} fill="#3b230e" opacity="0.85" />)}
+        <text class="svg-mono" font-size="3.4" fill="#4a2c10" opacity="0.85"><textPath href="#inner" startOffset="6%">KODAK HR 200 &#183; 15 EXP &#183; 904-35-00-10 &#183; A15</textPath></text>
+        {codes.map(({ k, a }) => (
+          <text class="svg-mono" font-size="2.7" fill="#d9a86a" opacity="0.8" text-anchor="middle" transform={`rotate(${a}) translate(0,-63)`}>A{k + 1}</text>
+        ))}
+        <circle r="43.5" fill="#161514" />
+        <circle r="42" fill="none" stroke="#3a3734" stroke-width="0.8" />
+        <circle r="37" fill="none" stroke="#0a0a0a" stroke-width="1.6" />
+        <circle r="35.6" fill="none" stroke="#2a2826" stroke-width="0.5" />
+        {tabs.map(({ n, a }) => (
+          <g transform={`rotate(${a}) translate(0,-29.5)`}>
+            <circle r="4.5" fill="#f1eee8" stroke="#9c9993" stroke-width="0.4" />
+            <text class="svg-sans" font-size="4.4" font-weight="700" fill="#111" text-anchor="middle" dominant-baseline="central">{n}</text>
+          </g>
+        ))}
+        <rect x="-3.2" y="-3.2" width="6.4" height="6.4" rx="0.6" fill="#2c2a28" stroke="#4a4744" stroke-width="0.4" transform={`rotate(${slotAngle(7) - 12}) translate(0,-22)`} />
+        <circle r="13.5" fill="#0d0c0c" />
+        <circle r="11.5" class="hole" />
+        <circle r="3.3" class="hole" cx={keyX} cy={keyY} />
+      </svg>
+
+      {shots.map(({ p }, k) => (
+        <div class="slot" style={`--a:${slotAngle(k)}deg`}>
+          <button
+            type="button"
+            class="win"
+            data-win={k}
+            data-src={srcs[k].src}
+            data-stock={stockFor(p.film)}
+            tabindex="-1"
+            aria-label={`Frame ${k + 1}: ${p.alt}`}
+          >
+            <span class="win__rot">
+              <span class="lyr lyr--blank"></span>
+              <img class="lyr lyr--lat" alt="" draggable="false" />
+              <img class="lyr lyr--neg" alt="" draggable="false" />
+              <img class="lyr lyr--pos" alt="" draggable="false" />
+              <span class="lyr lyr--ring"></span>
+            </span>
+          </button>
+        </div>
+      ))}
+    </div>
+    <div class="disc-sheen" aria-hidden="true"></div>
+    <div class="gate label" aria-hidden="true"><span>Gate</span> &#9654;</div>
+
+    <p class="count label text-ink-faint" data-count></p>
   </main>
 </BaseLayout>
 
 <style>
-  .lab {
-    min-height: 100svh;
-    padding-block: 7rem 4rem;
-    overflow-x: clip;
+  .stage {
+    /* disc diameter, and how much of it is on screen */
+    --D: min(150svh, 1500px);
+    --vis: 0.33;
+    --cy: 54%;
+    --u: calc(var(--D) / 200);
+    position: relative;
+    height: 100svh;
+    min-height: 560px;
+    overflow: hidden;
   }
-  .lab__ctl {
+  @media (max-width: 719px) {
+    .stage {
+      --D: 210vw;
+      --vis: 0.34;
+      --cy: 77%;
+    }
+  }
+
+  .hud {
+    position: absolute;
+    z-index: 5;
+    left: var(--spacing-gutter);
+    top: 5.5rem;
+    max-width: 26rem;
+  }
+  .hud__title {
+    margin-top: 0.75rem;
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    line-height: 1;
+  }
+  .hud__ctl {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem 1rem;
+    gap: 0.5rem;
     align-items: center;
-    margin-top: 2rem;
-    font-size: 0.7rem;
+    margin-top: 1.25rem;
+    font-size: 0.65rem;
   }
-  .lab__ctl button {
-    padding: 0.35rem 0.6rem;
+  .hud__ctl button {
+    padding: 0.3rem 0.55rem;
     border: 1px solid var(--color-rule);
     border-radius: 2px;
   }
-  .lab__ctl button[aria-pressed='true'] {
+  .hud__ctl button[aria-pressed='true'] {
     background: var(--color-ink);
     color: var(--color-paper);
     border-color: var(--color-ink);
   }
-  .lab__count {
-    text-align: center;
-    margin-top: 2rem;
+  .hud__hint {
+    margin-top: 0.75rem;
+    font-size: 0.6rem;
   }
-
-  .stage {
-    display: grid;
-    gap: 3rem;
-    align-items: center;
-    margin-top: 3rem;
-  }
-  @media (min-width: 900px) {
-    .stage {
-      grid-template-columns: 1fr 1fr;
+  @media (max-width: 719px) {
+    .hud {
+      top: 4.5rem;
+    }
+    .hud__hint {
+      display: none;
     }
   }
 
-  /* ---- The disc ---- */
-  .disc-wrap {
-    --d: min(86vw, 34rem, 70svh);
-    position: relative;
-    width: var(--d);
-    height: var(--d);
-    margin-inline: auto;
-    outline: none;
-    touch-action: none;
-    cursor: grab;
-  }
-  .disc-wrap:active {
-    cursor: grabbing;
-  }
-  .disc-wrap:focus-visible {
-    box-shadow: 0 0 0 1px var(--color-accent);
-    border-radius: 50%;
-  }
-  /* a soft light table under the disc: the base glows orange through it */
-  .lightbox {
-    position: absolute;
-    inset: 4%;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgb(255 236 205 / 0.9), rgb(255 220 170 / 0.5) 60%, transparent 72%);
-    filter: blur(14px);
-    opacity: 0;
-    transition: opacity 0.8s ease;
-  }
-  .disc-wrap.is-lit .lightbox {
-    opacity: 1;
-  }
-
-  .disc {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    /* C-41 base: translucent orange, a little denser at the rim */
-    background:
-      radial-gradient(circle, transparent 0 60%, rgb(120 50 10 / 0.25) 92%, rgb(80 30 5 / 0.45) 100%),
-      #c06a2c;
-    box-shadow:
-      0 2px 6px rgb(40 20 5 / 0.3),
-      0 18px 40px rgb(40 20 5 / 0.22),
-      inset 0 0 0 1px rgb(255 220 180 / 0.25);
-    will-change: transform;
-    transition: background-color 0.8s ease;
-  }
-  .disc-wrap.is-lit .disc {
-    background-color: #d98a45;
-  }
-  .disc__print {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
-  .rimtext {
-    font-family: var(--font-mono);
-    font-size: 5px;
-    letter-spacing: 0.9px;
-    fill: rgb(60 22 4 / 0.75);
-  }
-
-  /* Each slot is a point at the centre, turned to its angle; the frame sits out on the radius */
-  .slot {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 0;
-    height: 0;
-    transform: rotate(var(--a));
-  }
-  .nframe {
-    position: absolute;
-    --w: calc(var(--d) * 0.155);
-    --h: calc(var(--d) * 0.118);
-    left: calc(var(--w) / -2);
-    top: calc(var(--d) * -0.43);
-    width: var(--w);
-    height: var(--h);
-    padding: 0;
-    overflow: hidden;
-    border-radius: 2px;
-    background: #eda35f; /* the orange mask the inverted image sits on */
-    box-shadow: inset 0 0 0 1px rgb(60 20 0 / 0.3);
-    cursor: pointer;
-  }
-  .nframe--blank {
-    /* unexposed: just clear orange base */
-    background: rgb(214 130 64 / 0.6);
-    cursor: default;
-  }
-  /* A colour negative: inverted, then seen through the orange mask */
-  .nframe__img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: invert(1) contrast(0.85) brightness(1.08);
-    mix-blend-mode: multiply;
-    pointer-events: none;
-  }
-  .slot__num {
-    position: absolute;
-    left: 0;
-    top: calc(var(--d) * -0.283);
-    transform: translateX(-50%);
-    font-family: var(--font-mono);
-    font-size: calc(var(--d) * 0.024);
-    color: rgb(60 22 4 / 0.8);
-  }
-
-  .hub {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 19%;
-    height: 19%;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    background:
-      radial-gradient(circle at 50% 50%, #2a2622 0 18%, transparent 19%),
-      conic-gradient(from 20deg, #d9d6cf, #8c8984, #efece6, #7d7a75, #cfccc6, #8c8984, #e9e6e0, #d9d6cf);
-    box-shadow:
-      0 0 0 2px rgb(60 30 10 / 0.35),
-      0 2px 4px rgb(0 0 0 / 0.3),
-      inset 0 0 0 3px rgb(255 255 255 / 0.25);
-  }
-  .hub__key {
-    position: absolute;
-    left: 50%;
-    top: 14%;
-    width: 10%;
-    height: 22%;
-    transform: translateX(-50%);
-    border-radius: 1px;
-    background: #2a2622;
-  }
-
-  /* The cartridge: dark plastic with a window over the gate */
-  .cart {
-    position: absolute;
-    left: -8%;
-    top: -8%;
-    width: 116%;
-    max-width: none;
-    height: 116%;
-    fill: #1d1c1b;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.6s ease;
-    filter: drop-shadow(0 10px 22px rgb(0 0 0 / 0.3));
-  }
-  .cart path {
-    fill: #1d1c1b;
-  }
-  .cart__brand,
-  .cart__sub {
-    text-anchor: middle;
-    fill: #8d8a85;
-    font-family: var(--font-sans);
-  }
-  .cart__brand {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 2px;
-  }
-  .cart__sub {
-    font-family: var(--font-mono);
-    font-size: 4.5px;
-    letter-spacing: 1px;
-  }
-  .disc-wrap.has-cart .cart {
-    opacity: 1;
-  }
-
-  .gate {
-    position: absolute;
-    z-index: 2;
-    left: 50%;
-    top: -2.4rem;
-    transform: translateX(-50%);
-    color: var(--color-accent);
-    font-size: 0.75rem;
-  }
-
-  /* ---- The print ---- */
-  /* prints share one cell; on mobile they hang from the top (the cell is as tall as the portrait ones) */
+  /* ---- The print, in the free space left of the disc ---- */
   .prints {
+    position: absolute;
+    z-index: 3;
+    left: var(--spacing-gutter);
+    right: calc(var(--vis) * var(--D) + clamp(2rem, 5vw, 5rem));
+    top: 12rem;
+    bottom: 3.5rem;
     display: grid;
-    place-items: start center;
+    place-items: center;
+    pointer-events: none;
   }
-  @media (min-width: 900px) {
+  @media (max-width: 719px) {
     .prints {
-      place-items: center;
-      min-height: min(70svh, 34rem);
+      right: var(--spacing-gutter);
+      top: 13.5rem;
+      bottom: auto;
+      height: 34svh;
+      place-items: start;
     }
   }
   .sheet {
     grid-area: 1 / 1;
     margin: 0;
-    padding: clamp(0.6rem, 1.6vw, 1.1rem) clamp(0.6rem, 1.6vw, 1.1rem) 0;
+    max-width: 100%;
+    max-height: 100%;
+    padding: clamp(0.5rem, 1.4vw, 1rem) clamp(0.5rem, 1.4vw, 1rem) 0;
     background: #fbf9f4;
     box-shadow:
       0 1px 2px rgb(30 20 10 / 0.12),
-      0 14px 34px rgb(30 20 10 / 0.14);
+      0 14px 34px rgb(30 20 10 / 0.16);
     opacity: 0;
     visibility: hidden;
   }
@@ -351,69 +270,325 @@ const slots = Array.from({ length: SLOTS }, (_, k) => ({ k, shot: shots[k] }));
     width: auto;
     height: auto;
     max-width: 100%;
-    max-height: min(60svh, 30rem);
+    max-height: min(58svh, 36rem);
+  }
+  @media (max-width: 719px) {
+    .sheet__img {
+      max-height: calc(34svh - 3rem);
+    }
   }
   .sheet__cap {
-    padding: 0.7rem 0 0.8rem;
-    font-size: 0.65rem;
+    padding: 0.6rem 0 0.7rem;
+    font-size: 0.6rem;
     color: var(--color-ink-faint);
+  }
+
+  /* ---- The disc ---- */
+  .disc,
+  .disc-shadow,
+  .disc-sheen {
+    position: absolute;
+    width: var(--D);
+    height: var(--D);
+    left: calc(100% - var(--vis) * var(--D));
+    top: calc(var(--cy) - var(--D) / 2);
+    border-radius: 50%;
+  }
+  .disc {
+    z-index: 2;
+    will-change: transform;
+    outline: none;
+    touch-action: none;
+    cursor: grab;
+    transform: rotate(-90deg);
+  }
+  .disc:active {
+    cursor: grabbing;
+  }
+  /* shadow and sheen stay still while the disc turns (cheap, and the light does not rotate) */
+  .disc-shadow {
+    z-index: 1;
+    transform: translate(0.4%, 1.2%) scale(0.985);
+    background: radial-gradient(circle, rgb(40 22 6 / 0.34) 60%, rgb(40 22 6 / 0) 71%);
+    filter: blur(10px);
+  }
+  .disc-sheen {
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(118deg, transparent 38%, rgb(255 244 226 / 0.16) 47%, rgb(255 244 226 / 0.05) 53%, transparent 60%);
+    -webkit-mask-image: radial-gradient(circle, #000 69%, transparent 70%);
+    mask-image: radial-gradient(circle, #000 69%, transparent 70%);
+  }
+  .disc__svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+  }
+  .svg-mono {
+    font-family: var(--font-mono);
+    letter-spacing: 0.3px;
+  }
+  .svg-sans {
+    font-family: var(--font-sans);
+  }
+  .hole {
+    fill: var(--color-paper);
+  }
+
+  /* A frame's image window, standing on the radius with its top facing out */
+  .slot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform: rotate(var(--a));
+  }
+  /* the picture fills its trapezoid cell (r 59.5 to 95.5, +-10.2deg) */
+  .win {
+    position: absolute;
+    left: calc(-16.9 * var(--u));
+    top: calc(-94 * var(--u));
+    width: calc(33.8 * var(--u));
+    height: calc(35.44 * var(--u));
+    padding: 0;
+    overflow: hidden;
+    clip-path: polygon(0 0, 100% 0, 81.2% 100%, 18.8% 100%);
+    cursor: pointer;
+  }
+  /* turned a quarter so the picture reads upright at the gate (9 o'clock) */
+  .win__rot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(35.44 * var(--u));
+    height: calc(33.8 * var(--u));
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+  .lyr {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  /* undeveloped emulsion: matte, dense, a faint sheen */
+  .lyr--blank {
+    background:
+      linear-gradient(160deg, rgb(255 230 200 / 0.08), transparent 40%),
+      #3d2410;
+  }
+  .lyr--lat,
+  .lyr--neg {
+    opacity: 0;
+  }
+  .lyr--pos {
+    --sw: 0;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc((var(--sw) * 1.45 - 0.45) * 100%), transparent calc(var(--sw) * 145%));
+    mask-image: linear-gradient(90deg, #000 calc((var(--sw) * 1.45 - 0.45) * 100%), transparent calc(var(--sw) * 145%));
+  }
+  .lyr--lat:not([src]),
+  .lyr--neg:not([src]),
+  .lyr--pos:not([src]) {
+    visibility: hidden;
+  }
+  /* developer drop: a soft ring spreading from the middle */
+  .lyr--ring {
+    inset: auto;
+    left: 50%;
+    top: 50%;
+    width: 140%;
+    height: auto;
+    aspect-ratio: 1;
+    /* centred with margins (percentages of the window's width), so GSAP owns transform */
+    margin: -70% 0 0 -70%;
+    border-radius: 50%;
+    background: radial-gradient(circle, transparent 50%, rgb(255 226 190 / 0.4) 64%, transparent 70%);
+    opacity: 0;
+  }
+  /* no WebGL: approximate the stills with CSS filters on the plain image */
+  .win.is-css .lyr--lat {
+    filter: grayscale(1) contrast(0.35) brightness(0.55) sepia(0.6);
+  }
+  .win.is-css .lyr--neg {
+    filter: invert(1) sepia(0.5) saturate(1.6) hue-rotate(-12deg) contrast(0.8);
+  }
+
+  .gate {
+    position: absolute;
+    z-index: 4;
+    left: calc(100% - var(--vis) * var(--D) - 2.4rem);
+    top: var(--cy);
+    translate: 0 -50%;
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    color: var(--color-accent);
+    font-size: 0.6rem;
+  }
+  .count {
+    position: absolute;
+    z-index: 4;
+    left: var(--spacing-gutter);
+    bottom: 1.25rem;
+    font-size: 0.65rem;
   }
 </style>
 
 <script>
   import { gsap } from 'gsap';
+  import { createRenderer, type FrameStills } from '../../scripts/film/develop';
+  import type { StockId } from '../../scripts/film/model';
+  import { getSettings } from '../../scripts/film/state';
+
+  // lab only: lets a test pause the timeline mid-development
+  Object.assign(window, { __gsap: gsap });
 
   const STEP = 24;
-  const wrap = document.querySelector<HTMLElement>('[data-wrap]')!;
+  const GATE = -90; // the gate is at 9 o'clock
   const disc = document.querySelector<HTMLElement>('[data-disc]')!;
-  const frames = [...document.querySelectorAll<HTMLButtonElement>('[data-nframe]')].filter((b) => !b.disabled);
+  const wins = [...document.querySelectorAll<HTMLButtonElement>('[data-win]')];
   const sheets = [...document.querySelectorAll<HTMLElement>('[data-sheet]')];
   const count = document.querySelector<HTMLElement>('[data-count]')!;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const last = frames.length - 1;
+  const last = wins.length - 1;
+  const rotFor = (i: number) => GATE + i * STEP;
+  const layer = (k: number, name: string) => wins[k].querySelector<HTMLElement>(`.lyr--${name}`)!;
+
   let index = 0;
-  let angle = 0; // current disc rotation, degrees
+  let finish: 'neg' | 'pos' = 'neg';
+  const developed = new Set<number>();
+  const timelines = new Map<number, gsap.core.Timeline>();
 
-  wrap.classList.add('is-lit');
+  // ---- Stills: baked off-screen by the same renderer as the strip, one frame at a time ----
+  const rend = createRenderer();
+  const baked: (Promise<boolean> | undefined)[] = [];
+  const loadImg = (src: string) =>
+    new Promise<HTMLImageElement>((res, rej) => {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.decoding = 'async';
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = src;
+    });
+  function bake(k: number): Promise<boolean> {
+    const done = baked[k];
+    if (done) return done;
+    const w = wins[k];
+    baked[k] = (async () => {
+      const src = w.dataset.src!;
+      let s: FrameStills | null = null;
+      try {
+        const img = await loadImg(src);
+        const rot = w.querySelector<HTMLElement>('.win__rot')!;
+        if (rend.supported) {
+          s = await rend.render(img, w.dataset.stock as StockId, { w: rot.offsetWidth, h: rot.offsetHeight }, k + 1, getSettings());
+        }
+      } catch {
+        /* fall back below */
+      }
+      const set = (name: string, url: string) => ((layer(k, name) as HTMLImageElement).src = url);
+      if (s) {
+        set('lat', s.latent);
+        set('neg', s.negative);
+        set('pos', s.positive);
+      } else {
+        w.classList.add('is-css');
+        ['lat', 'neg', 'pos'].forEach((n) => set(n, src));
+      }
+      await Promise.all(['lat', 'neg', 'pos'].map((n) => (layer(k, n) as HTMLImageElement).decode().catch(() => {})));
+      return true;
+    })();
+    return baked[k]!;
+  }
 
-  // A print coming up in the developer: from blank paper, shadows first, colour last
-  function showPrint(i: number, prev: number) {
-    const out = sheets[prev];
+  // ---- Developing a frame on the disc ----
+  function settle(k: number) {
+    timelines.get(k)?.kill();
+    gsap.set(layer(k, 'lat'), { opacity: 0 });
+    gsap.set(layer(k, 'neg'), { opacity: 1 });
+    gsap.set(layer(k, 'ring'), { opacity: 0, scale: 0 });
+    gsap.set(layer(k, 'pos'), { '--sw': finish === 'pos' ? 1 : 0 });
+  }
+  async function develop(k: number, animate = true) {
+    if (developed.has(k)) return;
+    developed.add(k);
+    if (!animate || reduce) {
+      await bake(k);
+      return settle(k);
+    }
+    const tl = gsap.timeline({ paused: true });
+    timelines.set(k, tl);
+    // the drop lands straight away; the image waits for its stills
+    gsap.fromTo(layer(k, 'ring'), { scale: 0, opacity: 0.9 }, { scale: 1.5, opacity: 0, duration: 0.9, ease: 'power2.out' });
+    await bake(k);
+    if (!developed.has(k)) return; // replayed meanwhile
+    tl.fromTo(layer(k, 'lat'), { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'sine.inOut' }, 0)
+      .fromTo(layer(k, 'neg'), { opacity: 0 }, { opacity: 1, duration: 0.75, ease: 'sine.inOut' }, 0.3)
+      .to(layer(k, 'lat'), { opacity: 0, duration: 0.35 }, 0.85);
+    if (finish === 'pos') tl.fromTo(layer(k, 'pos'), { '--sw': 0 }, { '--sw': 1, duration: 1.1, ease: 'sine.inOut' }, 1.15);
+    tl.play();
+  }
+
+  // ---- The print beside the disc: from blank paper, shadows first, colour last ----
+  let shown = -1;
+  function showPrint(i: number) {
+    if (i === shown) return;
+    const out = sheets[shown];
     const inn = sheets[i];
-    if (out && out !== inn) {
-      gsap.to(out, { opacity: 0, y: 8, duration: reduce ? 0 : 0.35, ease: 'power2.in', onComplete: () => out.classList.remove('is-on') });
+    if (out) {
+      gsap.to(out, { opacity: 0, y: 10, duration: reduce ? 0 : 0.35, ease: 'power2.in', onComplete: () => out.classList.remove('is-on') });
       out.setAttribute('aria-hidden', 'true');
     }
+    shown = i;
     inn.classList.add('is-on');
     inn.setAttribute('aria-hidden', 'false');
     const img = inn.querySelector('img')!;
-    gsap.fromTo(inn, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: reduce ? 0 : 0.5, delay: reduce ? 0 : 0.25, ease: 'power2.out' });
+    gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: reduce ? 0 : 0.5, delay: reduce ? 0 : 0.2, ease: 'power2.out' });
     gsap.fromTo(
       img,
       { filter: 'brightness(2.4) contrast(0.2) saturate(0)' },
-      { filter: 'brightness(1) contrast(1) saturate(1)', duration: reduce ? 0 : 2.4, delay: reduce ? 0 : 0.35, ease: 'power2.out' },
+      { filter: 'brightness(1) contrast(1) saturate(1)', duration: reduce ? 0 : 2.2, delay: reduce ? 0 : 0.3, ease: 'power2.out' },
     );
   }
 
+  // ---- Turning the disc ----
+  let arrive: gsap.core.Tween | null = null;
   function go(i: number, animate = true) {
     const prev = index;
     index = Math.max(0, Math.min(last, i));
-    angle = -index * STEP;
-    gsap.to(disc, { rotate: angle, duration: animate && !reduce ? 0.7 : 0, ease: 'power3.inOut', overwrite: true });
+    // frames that went past the gate on the way are developed too, without the show
+    for (let k = Math.min(prev, index) + 1; k < Math.max(prev, index); k++) develop(k, false);
+    const dur = animate && !reduce ? 0.8 : 0;
+    gsap.to(disc, { rotate: rotFor(index), duration: dur, ease: 'power3.inOut', overwrite: true });
     count.textContent = `${String(index + 1).padStart(2, '0')} / 15`;
-    if (prev !== index || !animate) showPrint(index, prev);
+    arrive?.kill();
+    const target = index;
+    arrive = gsap.delayedCall(dur * 0.7, () => {
+      if (target !== index) return;
+      develop(target);
+      showPrint(target);
+      // bake ahead while the user looks
+      [target + 1, target - 1, target + 2].filter((k) => k >= 0 && k <= last).forEach((k) => bake(k));
+    });
   }
 
-  go(0, false);
+  gsap.set(disc, { rotate: rotFor(0) });
+  bake(0);
+  setTimeout(() => go(0), 600);
 
   addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight') (go(index + 1), e.preventDefault());
-    if (e.key === 'ArrowLeft') (go(index - 1), e.preventDefault());
+    if (['ArrowDown', 'ArrowRight'].includes(e.key)) (go(index + 1), e.preventDefault());
+    if (['ArrowUp', 'ArrowLeft'].includes(e.key)) (go(index - 1), e.preventDefault());
   });
 
   let acc = 0;
   let lockUntil = 0;
-  wrap.addEventListener(
+  addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
@@ -423,7 +598,7 @@ const slots = Array.from({ length: SLOTS }, (_, k) => ({ k, shot: shots[k] }));
       if (Math.abs(acc) > 40) {
         go(index + Math.sign(acc));
         acc = 0;
-        lockUntil = now + 550;
+        lockUntil = now + 650;
       }
     },
     { passive: false },
@@ -431,52 +606,67 @@ const slots = Array.from({ length: SLOTS }, (_, k) => ({ k, shot: shots[k] }));
 
   // Drag to turn the disc around its hub; it snaps to the nearest frame on release
   const centre = () => {
-    const r = wrap.getBoundingClientRect();
+    const r = disc.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
-  let dragging = false;
-  let moved = 0;
-  let startPtr = 0;
-  let startAngle = 0;
   const ptrAngle = (e: PointerEvent) => {
     const c = centre();
     return (Math.atan2(e.clientY - c.y, e.clientX - c.x) * 180) / Math.PI;
   };
-  wrap.addEventListener('pointerdown', (e) => {
+  let dragging = false;
+  let moved = 0;
+  let startPtr = 0;
+  let startRot = 0;
+  disc.addEventListener('pointerdown', (e) => {
     dragging = true;
     moved = 0;
     startPtr = ptrAngle(e);
-    startAngle = Number(gsap.getProperty(disc, 'rotate')) || 0;
-    wrap.setPointerCapture(e.pointerId);
+    startRot = Number(gsap.getProperty(disc, 'rotate')) || 0;
+    disc.setPointerCapture(e.pointerId);
     gsap.killTweensOf(disc);
   });
-  wrap.addEventListener('pointermove', (e) => {
+  disc.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     let d = ptrAngle(e) - startPtr;
     if (d > 180) d -= 360;
     if (d < -180) d += 360;
     moved = Math.max(moved, Math.abs(d));
-    const a = Math.max(-last * STEP - 12, Math.min(12, startAngle + d));
-    gsap.set(disc, { rotate: a });
+    gsap.set(disc, { rotate: Math.max(rotFor(0) - 10, Math.min(rotFor(last) + 10, startRot + d)) });
   });
-  wrap.addEventListener('pointerup', (e) => {
+  disc.addEventListener('pointerup', (e) => {
     if (!dragging) return;
     dragging = false;
-    if (moved < 2) {
-      const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLButtonElement>('[data-nframe]');
-      if (hit && !hit.disabled) return go(Number(hit.dataset.nframe));
-      return go(index);
+    if (moved < 1.5) {
+      const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-win]');
+      return go(hit ? Number(hit.dataset.win) : index);
     }
     const a = Number(gsap.getProperty(disc, 'rotate')) || 0;
-    go(Math.round(-a / STEP));
+    go(Math.round((a - GATE) / STEP));
   });
 
-  // Toggles
-  document.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((b) => {
+  // Controls
+  const finishBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-finish]')];
+  finishBtns.forEach((b) =>
     b.addEventListener('click', () => {
-      const on = b.getAttribute('aria-pressed') !== 'true';
-      b.setAttribute('aria-pressed', String(on));
-      wrap.classList.toggle(b.dataset.toggle === 'cartridge' ? 'has-cart' : 'is-lit', on);
+      finish = b.dataset.finish as 'neg' | 'pos';
+      finishBtns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      developed.forEach((k) => {
+        if (k === index) gsap.to(layer(k, 'pos'), { '--sw': finish === 'pos' ? 1 : 0, duration: reduce ? 0 : 1.1, ease: 'sine.inOut' });
+        else gsap.set(layer(k, 'pos'), { '--sw': finish === 'pos' ? 1 : 0 });
+      });
+    }),
+  );
+  document.querySelector('[data-replay]')!.addEventListener('click', () => {
+    timelines.forEach((t) => t.kill());
+    developed.clear();
+    wins.forEach((_, k) => {
+      gsap.set([layer(k, 'lat'), layer(k, 'neg')], { opacity: 0 });
+      gsap.set(layer(k, 'pos'), { '--sw': 0 });
     });
+    sheets.forEach((s) => (s.classList.remove('is-on'), gsap.set(s, { opacity: 0 })));
+    shown = -1;
+    index = 0;
+    gsap.set(disc, { rotate: rotFor(0) });
+    setTimeout(() => go(0), 400);
   });
 </script>
