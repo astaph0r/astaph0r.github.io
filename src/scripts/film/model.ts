@@ -53,7 +53,7 @@ export const stocks: Stock[] = [
     offset: [0.015, 0.01, 0],
     halation: 0.18,
     grain: 1,
-    leaks: ['#1336a0', '#d8361a', '#d92e68', '#10786a'],
+    leaks: ['#1a2f8c', '#c8361c', '#b8305e', '#3a2a7a'],
     spectral: [
       { peak: 450, width: 32, channel: 'b' },
       { peak: 545, width: 34, channel: 'g' },
@@ -95,7 +95,7 @@ export const stocks: Stock[] = [
     offset: [0, 0, 0.005],
     halation: 0.1,
     grain: 0.55,
-    leaks: ['#0c2fb0', '#f01e1e', '#ff3d7a', '#0a7aa0'],
+    leaks: ['#122c9a', '#d42020', '#d83a6e', '#2a3aa0'],
     spectral: [
       { peak: 445, width: 26, channel: 'b' },
       { peak: 548, width: 28, channel: 'g' },

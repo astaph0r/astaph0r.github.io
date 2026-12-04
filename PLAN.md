@@ -4,7 +4,7 @@ Goal: a light, editorial, scroll-driven portfolio on Astro + GSAP.
 
 ## Direction update (2026-11-13): projected film
 
-The default look is now **projected film**, after the spektrafilm banner: a near-black gate with blurred spectral light leaks (blue, red, pink, teal) behind everything, per-channel colour grain at 24fps, dust, hairs, vignette, flicker, and warm halation round display type. The leaks travel and change colour with scroll and flare with scroll speed (`FilmBackdrop.astro`, one WebGL shader at half resolution). Their palette follows the stock picked in the enlarger. The light editorial look below survives as **Paper** mode (enlarger or `paper` in the terminal).
+The default look is now **projected film**, after the spektrafilm banner: a near-black gate with blurred spectral light leaks (blue, red, pink, teal) behind everything, fine static grain, a vignette, and a faint warm halation on display type. Light gathers at the edges so the reading area stays dark, and nothing flickers (no dust, weave or re-rolled grain: they hurt readability). The leaks glide and change colour with scroll (`FilmBackdrop.astro`, one WebGL shader at half resolution). Their palette follows the stock picked in the enlarger. The light editorial look below survives as **Paper** mode (enlarger or `paper` in the terminal).
 
 ## Direction (decided 2026-11-12, now Paper mode)
 
@@ -31,6 +31,7 @@ Curious tinkerer meets analog film photographer. Voice: measured in headings and
 - **Loupe:** hover a photo on desktop for a 3× lens with coarser grain.
 - **Blueprint** (G): 12-column grid, section outlines with sizes, live HUD (scroll, fps, viewport, trigger count).
 - **Terminal:** `stock`, `expose`, `enlarger`, `negative`, `grid`, `reset`.
+- **Super 8:** Photos is a strip pulled sideways through a projector gate (pinned, frame shading, snaps to whole frames). A perforated film rail with a footage counter runs down the left of the whole site (desktop).
 
 ## Sections (home page)
 

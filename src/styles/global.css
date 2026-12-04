@@ -150,7 +150,7 @@
 h1,
 h2,
 .text-display {
-  --glow: calc(0.45 + var(--halation, 0));
+  --glow: calc(0.1 + var(--halation, 0) * 0.8);
   text-shadow:
     0 0 0.04em color-mix(in srgb, #ff7a45 calc(var(--glow) * 55%), transparent),
     0 0 0.22em color-mix(in srgb, #ff4a1c calc(var(--glow) * 28%), transparent),
@@ -163,19 +163,6 @@ h2,
 /* Keep body copy legible when a bright leak passes behind it */
 :root:not([data-mode="paper"]) body {
   text-shadow: 0 0 0.9em rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.35);
-}
-
-/* Projector grain dances at film rate (24fps, stepped) */
-@keyframes grain-dance {
-  0% { transform: translate(0, 0); }
-  17% { transform: translate(-3%, 2%); }
-  33% { transform: translate(2%, -4%); }
-  50% { transform: translate(-4%, -1%); }
-  67% { transform: translate(3%, 3%); }
-  83% { transform: translate(-1%, 4%); }
-}
-html.motion:not([data-mode="paper"]) .grain {
-  animation: grain-dance 0.25s steps(1) infinite;
 }
 
 /* Film grain over everything; static, so it costs nothing while scrolling */

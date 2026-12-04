@@ -5,6 +5,7 @@ import { site } from '../data/site';
 import Terminal from '../components/Terminal.astro';
 import FilmFilters from '../components/FilmFilters.astro';
 import FilmBackdrop from '../components/FilmBackdrop.astro';
+import FilmRail from '../components/FilmRail.astro';
 import Enlarger from '../components/Enlarger.astro';
 import Blueprint from '../components/Blueprint.astro';
 
@@ -75,6 +76,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
   <body>
     <FilmFilters />
     <FilmBackdrop />
+    <FilmRail />
     <slot />
     <Terminal />
     <Enlarger />

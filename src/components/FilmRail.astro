@@ -1,0 +1,123 @@
+---
+/**
+ * The whole site as a strip of Super 8: a perforated film edge down the left
+ * side that travels with the page, with edge printing that counts footage
+ * (72 frames to the foot, one perforation per frame) as you scroll.
+ * Desktop only; it is pure decoration.
+ */
+import { site } from '../data/site';
+---
+
+<div class="rail" aria-hidden="true" data-rail>
+  <div class="rail__perfs" data-rail-perfs></div>
+  <p class="rail__edge label">
+    <span>Super 8 &#9656; {site.handle}</span>
+    <span data-rail-count>000.0 ft &#9656; frame 0000</span>
+  </p>
+</div>
+
+<style>
+  .rail {
+    --pitch: 3.25rem;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 45;
+    width: 1.4rem;
+    overflow: hidden;
+    pointer-events: none;
+    background-color: rgb(4 3 2 / 0.55);
+    border-right: 1px solid rgb(255 240 225 / 0.05);
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .rail {
+      display: block;
+    }
+  }
+  /* One perforation per frame; the strip is a little taller than the screen
+     so it can loop seamlessly as it moves */
+  .rail__perfs {
+    position: absolute;
+    inset: calc(var(--pitch) * -1) 0 auto 0;
+    height: calc(100% + 2 * var(--pitch));
+    /* small rounded perforations, one per frame */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='52'%3E%3Crect x='7.5' y='6' width='7' height='9' rx='1.6' fill='%23ffeedd' fill-opacity='0.34'/%3E%3C/svg%3E");
+    background-size: 100% var(--pitch);
+    background-repeat: repeat-y;
+    will-change: transform;
+  }
+  .rail__edge {
+    position: absolute;
+    left: 0.96rem;
+    bottom: 1.25rem;
+    display: flex;
+    gap: 2.5rem;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 0.5rem;
+    letter-spacing: 0.12em;
+    color: rgb(255 214 170 / 0.38);
+    font-variant-numeric: tabular-nums;
+    text-shadow: none;
+    white-space: nowrap;
+  }
+  :global(:root[data-mode="paper"]) .rail {
+    background-color: var(--color-ink);
+  }
+  :global(:root[data-mode="paper"]) .rail__perfs {
+    filter: invert(1);
+  }
+</style>
+
+<script>
+  let teardown: (() => void) | null = null;
+
+  function init() {
+    const rail = document.querySelector<HTMLElement>('[data-rail]');
+    const perfs = rail?.querySelector<HTMLElement>('[data-rail-perfs]');
+    const count = rail?.querySelector<HTMLElement>('[data-rail-count]');
+    if (!rail || !perfs || !count) return;
+
+    let pitch = 52;
+    const measure = () => (pitch = parseFloat(getComputedStyle(rail).getPropertyValue('--pitch')) * 16 || 52);
+    let queued = false;
+    const draw = () => {
+      queued = false;
+      const y = scrollY;
+      // The perforations travel with the page, like film pulled through a gate
+      perfs.style.transform = `translate3d(0, ${-(y % pitch)}px, 0)`;
+      const frames = Math.floor(y / pitch);
+      count.textContent = `${(frames / 72).toFixed(1).padStart(5, '0')} ft ▸ frame ${String(frames).padStart(4, '0')}`;
+    };
+    const onScroll = () => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(draw);
+      }
+    };
+    const onResize = () => {
+      measure();
+      draw();
+    };
+
+    measure();
+    draw();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onResize);
+    teardown = () => {
+      removeEventListener('scroll', onScroll);
+      removeEventListener('resize', onResize);
+    };
+  }
+
+  document.addEventListener('astro:page-load', () => {
+    teardown?.();
+    init();
+  });
+  document.addEventListener('astro:before-swap', () => {
+    teardown?.();
+    teardown = null;
+  });
+</script>

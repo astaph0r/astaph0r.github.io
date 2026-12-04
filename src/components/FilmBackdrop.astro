@@ -1,18 +1,17 @@
 ---
 /**
  * The projected-film backdrop, after the spektrafilm banner: blurred spectral
- * light leaks on a near-black frame, per-channel colour grain, vignette and
- * projector flicker (one WebGL shader), with dust and hairs on top (2D canvas).
+ * light leaks on a near-black frame, with fixed colour grain and a vignette
+ * (one WebGL shader on a reduced-resolution canvas).
  *
  * Scroll-driven: the leaks travel and shift colour as you move through the
- * page, and flare a little with scroll speed. Runs at film rate (24fps) on a
- * half-resolution canvas, so it stays cheap. The palette follows the stock
- * picked in the enlarger and the room mode.
+ * page, and drift very slowly on their own. Nothing flickers: grain is fixed
+ * and all motion is continuous. The palette follows the enlarger's stock and
+ * the room mode.
  */
 ---
 
 <canvas class="film-backdrop" data-film-backdrop aria-hidden="true"></canvas>
-<canvas class="film-dust" data-film-dust aria-hidden="true"></canvas>
 
 <style>
   .film-backdrop {
@@ -28,18 +27,7 @@
       radial-gradient(50% 45% at 25% 30%, rgb(11 31 92 / 0.7), transparent 70%),
       var(--color-paper);
   }
-  .film-dust {
-    position: fixed;
-    inset: 0;
-    z-index: 79;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    mix-blend-mode: screen;
-    opacity: 0.6;
-  }
-  :global(:root[data-mode="paper"]) .film-backdrop,
-  :global(:root[data-mode="paper"]) .film-dust {
+  :global(:root[data-mode="paper"]) .film-backdrop {
     display: none;
   }
 </style>
@@ -52,7 +40,7 @@
   const FRAG = `
 precision highp float;
 uniform vec2 uRes;
-uniform float uTime, uScroll, uVel, uGrain, uSat, uExposure;
+uniform float uTime, uScroll, uGrain, uSat, uExposure;
 uniform vec3 uC1, uC2, uC3, uC4;
 
 // Dave Hoskins' hash12: no stripes at large pixel coordinates
@@ -90,25 +78,29 @@ void main(){
   col = mix(col, mix(uC3, uC2, k), smoothstep(.6, .88, f) * .75);
   col = mix(col, uC1, smoothstep(.6, .9, q.y) * .5);
 
-  // Exposure: never fully black, leaks bloom where the fields peak, more when scrolling fast
-  float lum = .32 + .7 * smoothstep(.2, .85, f + .22 * band);
-  col *= lum * (1. + uVel * .45) * uExposure;
+  // Exposure: a dim frame where the leaks bloom only where the fields peak
+  float lum = .16 + .62 * smoothstep(.25, .9, f + .22 * band);
 
-  // Vignette and a touch of projector flicker
+  // Keep the reading area calm: light gathers toward the edges of the frame,
+  // the way a leak creeps in from the gate, and the centre stays quiet
+  vec2 e = (uv - .5) * vec2(1.15, 1.);
+  float edge = smoothstep(.1, .66, length(e));
+  col *= lum * mix(.38, 1., edge) * uExposure;
+
+  // Projected light, not neon: pull saturation back a little
+  col = mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, .8);
+
+  // Vignette
   vec2 c = uv - .5;
   col *= clamp(1. - dot(c * vec2(1.05, 1.25), c * vec2(1.05, 1.25)) * 1.9, 0., 1.);
-  float frame = floor(uTime * 24.);
-  col *= 1. + (hash(vec2(frame, 3.1)) - .5) * .05;
 
   // Stock saturation (Tri-X is mono)
   float l = dot(col, vec3(.2126, .7152, .0722));
   col = mix(vec3(l), col, uSat);
 
-  // Per-channel colour grain, re-rolled every film frame, strongest in the mids
-  vec2 g = gl_FragCoord.xy + mod(frame, 61.) * vec2(17.3, 29.1);
-  vec3 grain = vec3(hash(g), hash(g * 1.31 + 7.), hash(g * .77 + 13.)) - .5;
-  col += grain * uGrain * (.09 + .26 * smoothstep(0., .5, l));
-  col += (hash(g * .5) - .5) * uGrain * .03; // luminance grain in the blacks
+  // Fixed dither so the dark gradients never band (grain itself is the CSS overlay)
+  vec2 g = gl_FragCoord.xy;
+  col += (vec3(hash(g), hash(g * 1.31 + 7.), hash(g * .77 + 13.)) - .5) * uGrain * .02;
 
   gl_FragColor = vec4(max(col, 0.), 1.);
 }`;
@@ -133,8 +125,7 @@ void main(){
 
   function init() {
     const canvas = document.querySelector<HTMLCanvasElement>('[data-film-backdrop]');
-    const dust = document.querySelector<HTMLCanvasElement>('[data-film-dust]');
-    if (!canvas || !dust) return;
+    if (!canvas) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false });
@@ -158,92 +149,58 @@ void main(){
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const u = (n: string) => gl.getUniformLocation(prog, n);
-    const U = { exposure: u('uExposure'), res: u('uRes'), time: u('uTime'), scroll: u('uScroll'), vel: u('uVel'), grain: u('uGrain'), sat: u('uSat'), c: [u('uC1'), u('uC2'), u('uC3'), u('uC4')] };
+    const U = { exposure: u('uExposure'), res: u('uRes'), time: u('uTime'), scroll: u('uScroll'), grain: u('uGrain'), sat: u('uSat'), c: [u('uC1'), u('uC2'), u('uC3'), u('uC4')] };
+
+    // Leaks are soft, so a reduced-resolution canvas loses nothing; real grain
+    // comes from the full-resolution .grain overlay, the shader only dithers.
+    const SCALE = 0.5;
+    let scroll = 0; // eased page progress, so the leaks glide rather than jump
+    const start = performance.now();
+    let lastDraw = 0;
+
+    const render = () => {
+      gl.uniform1f(U.time, reduce ? 0 : (performance.now() - start) / 1000);
+      gl.uniform1f(U.scroll, scroll);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const target = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
 
     const applyPalette = () => {
       const { colours, sat } = palette();
       colours.forEach((c, i) => gl.uniform3fv(U.c[i], c));
       gl.uniform1f(U.sat, sat);
-      gl.uniform1f(U.grain, getSettings().grain);
+      gl.uniform1f(U.grain, 1);
       gl.uniform1f(U.exposure, 2 ** (getSettings().ev * 0.5)); // the enlarger's exposure lights the gate too
-      draw(true);
+      render();
     };
 
-    const SCALE = 0.5; // the leaks are soft anyway; chunkier grain reads as film
-    const ctx = dust.getContext('2d')!;
     const resize = () => {
       canvas.width = Math.ceil(innerWidth * SCALE);
       canvas.height = Math.ceil(innerHeight * SCALE);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(U.res, canvas.width, canvas.height);
-      dust.width = innerWidth;
-      dust.height = innerHeight;
-      draw(true);
+      render();
     };
 
-    // Dust, specks and the odd hair: new ones every few frames, like a projector
-    const drawDust = () => {
-      ctx.clearRect(0, 0, dust.width, dust.height);
-      ctx.fillStyle = ctx.strokeStyle = 'rgb(255 244 232)';
-      const specks = 4 + Math.floor(Math.random() * 10);
-      for (let i = 0; i < specks; i++) {
-        ctx.globalAlpha = 0.25 + Math.random() * 0.5;
-        ctx.beginPath();
-        ctx.arc(Math.random() * dust.width, Math.random() * dust.height, 0.5 + Math.random() * 1.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (Math.random() < 0.18) {
-        // a hair: a thin wandering curve
-        ctx.globalAlpha = 0.3;
-        ctx.lineWidth = 0.8;
-        let x = Math.random() * dust.width;
-        let y = Math.random() * dust.height;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (let k = 0; k < 3; k++) {
-          const nx = x + (Math.random() - 0.5) * 140;
-          const ny = y + (Math.random() - 0.5) * 140;
-          ctx.quadraticCurveTo(x + (Math.random() - 0.5) * 90, y + (Math.random() - 0.5) * 90, nx, ny);
-          x = nx;
-          y = ny;
-        }
-        ctx.stroke();
-      }
-      if (Math.random() < 0.08) {
-        // a vertical scratch down the frame
-        ctx.globalAlpha = 0.12;
-        ctx.fillRect(Math.random() * dust.width, 0, 1, dust.height);
-      }
-      ctx.globalAlpha = 1;
-    };
-
-    let lastFrame = -1;
-    let lastY = scrollY;
-    let vel = 0;
-    const start = performance.now();
-    const draw = (force = false) => {
-      const time = reduce ? 0 : (performance.now() - start) / 1000;
-      const frame = Math.floor(time * 24);
-      const dy = Math.abs(scrollY - lastY);
-      lastY = scrollY;
-      vel += (Math.min(dy / 60, 1) - vel) * 0.15;
-      if (!force && frame === lastFrame && dy === 0) return;
-      lastFrame = frame;
-      const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-      gl.uniform1f(U.time, time);
-      gl.uniform1f(U.scroll, scrollY / max);
-      gl.uniform1f(U.vel, reduce ? 0 : vel);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (!reduce && frame % 3 === 0) drawDust();
-    };
-
+    // Smooth and slow: ease towards the scroll position every frame, and let the
+    // light drift on its own at a calm 30fps when nothing is moving.
     let raf = 0;
-    const loop = () => {
-      draw();
+    const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      const t = target();
+      const moving = Math.abs(t - scroll) > 0.00005;
+      scroll += (t - scroll) * 0.08;
+      if (moving || now - lastDraw > 33) {
+        lastDraw = now;
+        render();
+      }
     };
-    const onScroll = () => draw();
+    const onScroll = () => {
+      scroll = target();
+      render();
+    };
 
+    scroll = target();
     resize();
     applyPalette();
     if (reduce) addEventListener('scroll', onScroll, { passive: true });

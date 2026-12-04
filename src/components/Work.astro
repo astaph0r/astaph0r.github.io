@@ -57,9 +57,16 @@ const pad = (n: number) => String(n).padStart(2, '0');
                   class="h-full w-full object-cover"
                 />
               ) : (
-                <div class="work__placeholder" role="img" aria-label={`${p.data.title}, image to come`}>
-                  <span class="font-serif text-h3 italic">{p.data.title}</span>
-                  <span class="label text-ink-faint">Image to come</span>
+                <div class="work__card" role="img" aria-label={`${p.data.title}, screenshot to come`}>
+                  <span class="work__card-edge label">
+                    <span><span class="text-accent">{pad(i + 1)}</span> &#9656; {p.data.category}</span>
+                    <span>{p.data.year}</span>
+                  </span>
+                  <span class="work__card-num font-serif" aria-hidden="true">{pad(i + 1)}</span>
+                  <span class="work__card-edge label">
+                    <span>{p.data.stack.join(' · ')}</span>
+                    <span>Screenshot to come</span>
+                  </span>
                 </div>
               )}
             </div>
@@ -91,8 +98,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 <style>
   .work__media {
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 16 / 10;
     overflow: clip;
+    border-radius: 6px;
     background-color: color-mix(in srgb, var(--color-paper) 45%, transparent);
     border: 1px solid var(--color-rule);
   }
@@ -100,16 +108,32 @@ const pad = (n: number) => String(n).padStart(2, '0');
     height: 100%;
     will-change: transform;
   }
-  .work__placeholder {
+  /* Title card until a screenshot exists: like the opening frame of a reel */
+  .work__card {
     display: flex;
     height: 100%;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    justify-content: space-between;
+    padding: clamp(1rem, 2vw, 1.75rem);
+    background:
+      radial-gradient(70% 80% at 50% 55%, rgb(255 200 150 / 0.07), transparent 70%),
+      linear-gradient(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.55));
+  }
+  .work__card-edge {
+    display: flex;
+    justify-content: space-between;
     gap: 1rem;
-    padding: 2rem;
-    text-align: center;
-    color: var(--color-ink-soft);
+    color: rgb(255 214 170 / 0.6);
+    text-shadow: none;
+  }
+  .work__card-num {
+    align-self: center;
+    font-size: clamp(6rem, 4rem + 9vw, 14rem);
+    line-height: 0.8;
+    font-style: italic;
+    color: transparent;
+    -webkit-text-stroke: 1px rgb(244 238 229 / 0.28);
+    text-shadow: none;
   }
   .work__counter {
     display: block;
