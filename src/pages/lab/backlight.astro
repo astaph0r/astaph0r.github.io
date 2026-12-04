@@ -1,0 +1,412 @@
+---
+/**
+ * LAB: backlit positive strip (not linked from the site).
+ * Every frame is a positive slide with no light behind it: dark and murky.
+ * The focused frame gets the light table behind it and comes up properly;
+ * frames already passed stay lit, a touch dimmer; frames ahead stay unlit.
+ * Three ways for the light to arrive (glow / sweep / bloom), switchable live.
+ */
+import { Image } from 'astro:assets';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { photoImage, photos } from '../../data/photos';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const frames = photos.flatMap((p, i) => {
+  const img = photoImage(p);
+  return img ? [{ p, img, n: i + 1 }] : [];
+});
+const label = (film: string) => `KODAK ${film.toUpperCase()}`;
+---
+
+<BaseLayout title="Lab: backlit strip">
+  <main class="lab">
+    <header class="container-site lab__head">
+      <p class="label text-ink-faint"><span class="text-accent">LAB</span> &#9656; Strip variants</p>
+      <h1 class="font-display text-h2 mt-4">Backlit <em>positive</em></h1>
+      <p class="mt-4 max-w-xl text-ink-soft">
+        Every frame is a slide with no light behind it. The focused frame gets the light table; frames you have passed
+        stay lit, a touch dimmer. Use &larr; / &rarr;, the wheel over the strip, a swipe, or click a frame.
+      </p>
+
+      <div class="lab__ctl label" data-ctl>
+        <div class="lab__group" role="radiogroup" aria-label="How the light arrives">
+          <span class="text-ink-faint">Light</span>
+          <button type="button" data-variant="glow" aria-pressed="true">A &middot; Glow</button>
+          <button type="button" data-variant="sweep" aria-pressed="false">B &middot; Sweep</button>
+          <button type="button" data-variant="bloom" aria-pressed="false">C &middot; Bloom</button>
+        </div>
+        <label class="lab__group">
+          <span class="text-ink-faint">Speed</span>
+          <input type="range" min="0.6" max="4" step="0.1" value="1.6" data-dur />
+          <output data-dur-out>1.6s</output>
+        </label>
+        <label class="lab__group">
+          <span class="text-ink-faint">Passed</span>
+          <input type="range" min="0.6" max="1" step="0.01" value="0.88" data-past />
+          <output data-past-out>88%</output>
+        </label>
+        <button type="button" class="lab__replay" data-replay>&#8635; Replay</button>
+      </div>
+    </header>
+
+    <div class="strip" data-strip data-variant="glow" data-lenis-prevent tabindex="0" role="region" aria-roledescription="carousel" aria-label="Photo strip: left and right arrows step through frames">
+      <div class="track" data-track>
+        {frames.map(({ p, img, n }) => (
+          <figure class="frame" data-frame data-sleeve={`${pad(n)}A ▸ ${p.film} · ${p.place} ${p.year}`}>
+            <div class="halo" aria-hidden="true"></div>
+            <div class="base-lit" aria-hidden="true"></div>
+            <div class="perfs perfs--top" aria-hidden="true"></div>
+            <div class="perfs perfs--bottom" aria-hidden="true"></div>
+            <div class="edge edge--top" aria-hidden="true"><span>{n}</span><span class="edge__b">&#9656;{n}A</span></div>
+            <div class="edge edge--bottom" aria-hidden="true"><span>{label(p.film)}</span><span>&#9656; {label(p.film)}</span></div>
+            <div class="win">
+              <Image src={img} alt="" width={1200} widths={[480, 800, 1200]} sizes="(min-width: 768px) 46vw, 80vw" quality={85} class="ph ph--dark" draggable="false" />
+              <Image src={img} alt={p.alt} width={1200} widths={[480, 800, 1200]} sizes="(min-width: 768px) 46vw, 80vw" quality={85} class="ph ph--lit" draggable="false" />
+            </div>
+          </figure>
+        ))}
+      </div>
+    </div>
+
+    <p class="lab__meta label container-site">
+      <span data-meta-sleeve></span>
+      <span class="text-ink-faint" data-count></span>
+    </p>
+  </main>
+</BaseLayout>
+
+<style>
+  /* Registered so the light level and the dimming can transition smoothly */
+  @property --p {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+  @property --dim {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 1;
+  }
+
+  .lab {
+    min-height: 100svh;
+    padding-block: 7rem 4rem;
+    overflow-x: clip;
+  }
+  .lab__ctl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+    align-items: center;
+    margin-top: 2rem;
+    font-size: 0.7rem;
+  }
+  .lab__group {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .lab__ctl button {
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--color-rule);
+    border-radius: 2px;
+  }
+  .lab__ctl button[aria-pressed='true'] {
+    background: var(--color-ink);
+    color: var(--color-paper);
+    border-color: var(--color-ink);
+  }
+  .lab__ctl input[type='range'] {
+    width: 7rem;
+    accent-color: var(--color-accent);
+  }
+  .lab__meta {
+    display: flex;
+    justify-content: center;
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+    min-height: 1.2em;
+  }
+
+  /* ---- The strip ---- */
+  .strip {
+    --mm: min(13px, calc((100vw - 2rem) / 42));
+    --amber: #e9a23b;
+    --dur: 1.6s;
+    --past: 0.88;
+    position: relative;
+    margin-top: 4rem;
+    padding-block: calc(3 * var(--mm));
+    outline: none;
+    touch-action: pan-y;
+    cursor: grab;
+  }
+  .strip:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+  .track {
+    display: flex;
+    width: max-content;
+    will-change: transform;
+  }
+
+  .frame {
+    --p: 0;
+    --dim: 1;
+    position: relative;
+    flex: none;
+    margin: 0;
+    width: calc(38 * var(--mm));
+    height: calc(35 * var(--mm));
+    background: linear-gradient(180deg, #16120f, #0e0c0b 18%, #0e0c0b 82%, #16120f);
+    user-select: none;
+    -webkit-user-select: none;
+    /* going dark again (stepping back past it) is quicker than lighting up */
+    transition:
+      --p 0.7s cubic-bezier(0.4, 0, 0.2, 1),
+      --dim 0.9s ease;
+  }
+  .frame.is-lit {
+    --p: 1;
+    /* wait for the strip to settle, then the light comes up */
+    transition:
+      --p var(--dur) cubic-bezier(0.45, 0, 0.25, 1) 0.25s,
+      --dim 0.6s ease;
+  }
+  .frame.is-past {
+    --p: 1;
+    --dim: var(--past);
+  }
+  .strip.is-instant .frame {
+    transition: none !important;
+  }
+
+  /* The light table under the focused frame: a warm halo spilling past the film */
+  .halo {
+    position: absolute;
+    inset: calc(2 * var(--mm)) calc(-1 * var(--mm));
+    z-index: -1;
+    border-radius: calc(2 * var(--mm));
+    background: rgb(255 214 160 / 0.55);
+    box-shadow:
+      0 0 calc(5 * var(--mm)) calc(1 * var(--mm)) rgb(255 196 130 / 0.55),
+      0 0 calc(18 * var(--mm)) calc(4 * var(--mm)) rgb(255 170 90 / 0.25);
+    opacity: calc(var(--p) * (var(--dim) - 0.55) / 0.45);
+    pointer-events: none;
+  }
+  /* The film base is translucent: lit from behind it warms up a little */
+  .base-lit {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(120 70 30 / 0.5), rgb(70 40 18 / 0.35) 20%, rgb(70 40 18 / 0.35) 80%, rgb(120 70 30 / 0.5));
+    opacity: calc(var(--p) * var(--dim));
+    pointer-events: none;
+  }
+
+  /* Perforations are holes: they show the paper when unlit, and glow when the light is on */
+  .perfs {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: calc(2 * var(--mm));
+    --hole: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4.75 2'%3E%3Crect x='0.975' width='2.8' height='2' rx='0.5' fill='%23ebe6dc'/%3E%3C/svg%3E");
+    background: var(--hole) 0 0 / calc(4.75 * var(--mm)) calc(2 * var(--mm)) repeat-x;
+  }
+  .perfs::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4.75 2'%3E%3Crect x='0.975' width='2.8' height='2' rx='0.5' fill='%23fff6e4'/%3E%3C/svg%3E") 0 0 / calc(4.75 * var(--mm)) calc(2 * var(--mm)) repeat-x;
+    filter: drop-shadow(0 0 calc(0.5 * var(--mm)) rgb(255 200 130 / 0.9));
+    opacity: calc(var(--p) * var(--dim));
+  }
+  .perfs--top {
+    top: calc(1.2 * var(--mm));
+  }
+  .perfs--bottom {
+    bottom: calc(1.2 * var(--mm));
+  }
+
+  .edge {
+    position: absolute;
+    left: calc(1.2 * var(--mm));
+    right: calc(1.2 * var(--mm));
+    display: flex;
+    justify-content: space-between;
+    color: var(--amber);
+    font-family: var(--font-mono);
+    font-size: calc(1.1 * var(--mm));
+    line-height: 1;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    opacity: calc(0.45 + 0.45 * var(--p) * var(--dim));
+    text-shadow: 0 0 calc(0.4 * var(--mm)) rgb(233 162 59 / calc(0.6 * var(--p)));
+  }
+  .edge--top {
+    top: calc(3.9 * var(--mm));
+    justify-content: flex-start;
+    gap: calc(14 * var(--mm));
+  }
+  .edge--bottom {
+    top: calc(30 * var(--mm));
+  }
+
+  /* The image window, 36 x 24mm */
+  .win {
+    position: absolute;
+    left: calc(1 * var(--mm));
+    top: calc(5.5 * var(--mm));
+    width: calc(36 * var(--mm));
+    height: calc(24 * var(--mm));
+    overflow: hidden;
+    border-radius: calc(0.25 * var(--mm));
+    background: #0b0908;
+  }
+  .ph {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  /* A slide with nothing behind it: dense, murky, colour barely there */
+  .ph--dark {
+    filter: brightness(0.26) saturate(0.55) contrast(0.85) sepia(0.2);
+  }
+  /* The same slide with the light on (dimmed slightly once passed) */
+  .ph--lit {
+    filter: brightness(var(--dim));
+  }
+
+  /* A: the light fades up evenly */
+  .strip[data-variant='glow'] .ph--lit {
+    opacity: var(--p);
+  }
+  /* B: a soft-edged band of light travels left to right */
+  .strip[data-variant='sweep'] .ph--lit {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc((var(--p) * 1.45 - 0.45) * 100%), transparent calc(var(--p) * 145%));
+    mask-image: linear-gradient(90deg, #000 calc((var(--p) * 1.45 - 0.45) * 100%), transparent calc(var(--p) * 145%));
+  }
+  /* C: the light blooms out from the middle of the frame */
+  .strip[data-variant='bloom'] .ph--lit {
+    -webkit-mask-image: radial-gradient(ellipse at 50% 50%, #000 calc(var(--p) * 140% - 40%), transparent calc(var(--p) * 140%));
+    mask-image: radial-gradient(ellipse at 50% 50%, #000 calc(var(--p) * 140% - 40%), transparent calc(var(--p) * 140%));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .frame,
+    .frame.is-lit {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import { gsap } from 'gsap';
+
+  const strip = document.querySelector<HTMLElement>('[data-strip]')!;
+  const track = strip.querySelector<HTMLElement>('[data-track]')!;
+  const frames = [...strip.querySelectorAll<HTMLElement>('[data-frame]')];
+  const sleeve = document.querySelector<HTMLElement>("[data-meta-sleeve]")!;
+  const count = document.querySelector<HTMLElement>('[data-count]')!;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let index = 0;
+
+  const centreX = (i: number) => {
+    const f = frames[i];
+    return strip.clientWidth / 2 - (f.offsetLeft + f.offsetWidth / 2);
+  };
+
+  function paintStates() {
+    frames.forEach((f, k) => {
+      f.classList.toggle('is-lit', k === index);
+      f.classList.toggle('is-past', k < index);
+    });
+    sleeve.textContent = frames[index].dataset.sleeve ?? '';
+    count.textContent = `${String(index + 1).padStart(2, '0')} / ${String(frames.length).padStart(2, '0')}`;
+  }
+
+  function go(i: number, animate = true) {
+    index = Math.max(0, Math.min(frames.length - 1, i));
+    gsap.to(track, { x: centreX(index), duration: animate && !reduce ? 0.42 : 0, ease: 'power4.out', overwrite: true });
+    paintStates();
+  }
+
+  // Start with every frame dark, then switch the first light on
+  function replay() {
+    strip.classList.add('is-instant');
+    frames.forEach((f) => f.classList.remove('is-lit', 'is-past'));
+    void strip.offsetWidth;
+    strip.classList.remove('is-instant');
+    requestAnimationFrame(() => paintStates());
+  }
+
+  gsap.set(track, { x: centreX(0) });
+  setTimeout(() => go(0), 500);
+
+  // Keys
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return;
+    if (e.key === 'ArrowRight') (go(index + 1), e.preventDefault());
+    if (e.key === 'ArrowLeft') (go(index - 1), e.preventDefault());
+  });
+
+  // Wheel over the strip: one frame per gesture
+  let acc = 0;
+  let lockUntil = 0;
+  strip.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const now = performance.now();
+      if (now < lockUntil) return;
+      acc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(acc) > 40) {
+        go(index + Math.sign(acc));
+        acc = 0;
+        lockUntil = now + 450;
+      }
+    },
+    { passive: false },
+  );
+
+  // Swipe, or click a frame to bring it into focus
+  let downX = 0;
+  let downT = 0;
+  strip.addEventListener('pointerdown', (e) => ((downX = e.clientX), (downT = performance.now())));
+  strip.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - downX;
+    if (Math.abs(dx) > 40 && performance.now() - downT < 800) return go(index - Math.sign(dx));
+    const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-frame]');
+    if (hit && Math.abs(dx) < 6) go(frames.indexOf(hit));
+  });
+  addEventListener('resize', () => gsap.set(track, { x: centreX(index) }));
+
+  // Controls
+  const variantBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-variant]')].filter((b) => b.tagName === 'BUTTON');
+  const setVariant = (v: string) => {
+    strip.dataset.variant = v;
+    variantBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.variant === v)));
+    const url = new URL(location.href);
+    url.searchParams.set('v', v);
+    history.replaceState(null, '', url);
+  };
+  variantBtns.forEach((b) => b.addEventListener('click', () => (setVariant(b.dataset.variant!), replay())));
+  const v0 = new URLSearchParams(location.search).get('v');
+  if (v0 && ['glow', 'sweep', 'bloom'].includes(v0)) setVariant(v0);
+
+  const dur = document.querySelector<HTMLInputElement>('[data-dur]')!;
+  const durOut = document.querySelector<HTMLOutputElement>('[data-dur-out]')!;
+  dur.addEventListener('input', () => {
+    strip.style.setProperty('--dur', `${dur.value}s`);
+    durOut.value = `${dur.value}s`;
+  });
+  const past = document.querySelector<HTMLInputElement>('[data-past]')!;
+  const pastOut = document.querySelector<HTMLOutputElement>('[data-past-out]')!;
+  past.addEventListener('input', () => {
+    strip.style.setProperty('--past', past.value);
+    pastOut.value = `${Math.round(Number(past.value) * 100)}%`;
+  });
+  document.querySelector('[data-replay]')!.addEventListener('click', replay);
+</script>
