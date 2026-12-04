@@ -12,6 +12,7 @@ The projected-film look read as over-built. The site is now a normal, minimal we
 - **Kept:** edge-print section labels, red-pen margin notes, sleeve captions, stock-printed photos (styles may change later).
 - **Demoted** (still there, behind a key or the terminal): Enlarger (E), Darkroom (D), Negative (N), Blueprint (G), Terminal (`). Terminal rework comes later.
 - **New photo strip ("film advance"):** horizontal strip, pinned; the centre frame is flat and sharp, frames leaving the gate curl slightly with halation and a light-leak fringe only at the curl. It rests, then ratchets one frame with a fast attack (scroll, ←/→, drag). Taken from the idea behind horizonx's glass-exit carousel, rebuilt in a film idiom.
+- **Development transition:** the focused frame develops on screen (`src/scripts/film/develop.ts`, one shared WebGL canvas: latent emulsion, orange-mask negative with highlights first and staggered dye layers, shadows-first print on paper, then the CSS positive); queued frames show shader-baked negatives; reduced motion and any WebGL failure fall back to the CSS crossfade. Credit in the footer: film physics inspired by spektrafilm (own curves, no code copied). Debug: `?develop=<0..1>` freezes the focused frame.
 - **Keyboard layer:** `?` lists all shortcuts; pressing one flashes a small keycap toast; a keycap legend sits in the footer. S cycles the film stock.
 
 The sections below record the earlier directions; where they conflict with this one, this one wins.

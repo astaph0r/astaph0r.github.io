@@ -215,6 +215,7 @@ const collage = layerSpec.map((spec, li) => {
                                 alt={alt}
                                 loading="lazy"
                                 decoding="async"
+                                crossorigin="anonymous"
                                 class="film-img dev__img"
                                 data-stock={stockFor(photo.film)}
                                 draggable="false"
@@ -392,9 +393,24 @@ const collage = layerSpec.map((spec, li) => {
     height: 100%;
     object-fit: cover;
   }
-  /* C-41 negative: inverted image under the orange base (multiply) */
+  /* C-41 negative: inverted image under the orange base (multiply).
+     Once the shader has baked a physical negative, the CSS invert and mask step aside. */
   .dev__inv {
     filter: invert(1) brightness(1.25) contrast(0.82);
+  }
+  .dev--neg.is-baked .dev__inv {
+    filter: none;
+  }
+  /* the baked negative is already the negative: the stock's print filter must not touch it */
+  .dev--neg.is-baked .dev__img {
+    filter: none !important;
+  }
+  .dev--neg.is-baked .dev__mask {
+    display: none;
+  }
+  /* Hand-off from the development canvas: no fade, the positive is already identical */
+  :global(html.motion) .frame.is-handoff .dev--pos {
+    transition: none;
   }
   .dev__mask {
     position: absolute;
@@ -450,6 +466,14 @@ const collage = layerSpec.map((spec, li) => {
   }
   .frame__code {
     color: var(--color-accent);
+  }
+  /* Paper backing so the collage never muddies a caption */
+  :global(html:not(.motion)) .frame__caption {
+    width: fit-content;
+    max-width: calc(36 * var(--mm));
+    padding: 0.1rem 0.35rem;
+    margin-left: calc(0.65 * var(--mm));
+    background: var(--color-paper);
   }
   :global(html:not(.motion)) .piece {
     margin-bottom: 1.6rem;
@@ -541,8 +565,15 @@ const collage = layerSpec.map((spec, li) => {
   }
   :global(html.motion) .strip__meta p {
     margin: 0;
+    padding: 0.15rem 0.5rem;
+    background: var(--color-paper);
   }
   /* Mobile collage: fewer prints, still, quieter */
+  :global(html.motion) .collage {
+    /* keep the prints away from the caption band under the strip */
+    -webkit-mask-image: linear-gradient(#000 70%, transparent 88%);
+    mask-image: linear-gradient(#000 70%, transparent 88%);
+  }
   :global(html.motion) .collage__layer {
     width: 100%;
   }
@@ -581,6 +612,10 @@ const collage = layerSpec.map((spec, li) => {
     :global(html.motion) .frame {
       scroll-snap-align: none;
     }
+    :global(html.motion) .collage {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
     :global(html.motion) .collage__layer {
       width: calc(100% + var(--drift, 0px));
     }
@@ -602,6 +637,7 @@ const collage = layerSpec.map((spec, li) => {
 <script>
   import { gsap, ScrollTrigger, onPage, getLenis } from '../scripts/motion/core';
   import { isTyping } from '../scripts/film/state';
+  import { createDeveloper } from '../scripts/film/develop';
 
   const ADVANCE = { duration: 0.42, ease: 'power4.out' }; // fast attack, like a lever
   const DRAG_PX = 48;
@@ -622,11 +658,55 @@ const collage = layerSpec.map((spec, li) => {
     const total = frames.length;
     if (total < 2) return;
 
+    // One developer (one WebGL context) for the page. ?develop=<0..1> freezes the focused frame at that t.
+    const dev = createDeveloper();
+    const debug = parseFloat(new URLSearchParams(location.search).get('develop') ?? '');
+    const freezeAt = Number.isFinite(debug) ? Math.min(1, Math.max(0, debug)) : undefined;
+    frames.forEach((f) => f.classList.remove('is-developed')); // every frame starts as a negative
+
     let index = 0;
-    /** Focus a frame: develop it, send the old one back to negative, update the captions. */
+    /** Develop the focused frame on screen; it becomes the CSS positive when done (or at once as a fallback). */
+    const develop = (i: number) => {
+      if (i !== index) return;
+      const f = frames[i];
+      dev.develop(f, { t: freezeAt, onDone: () => i === index && f.classList.add('is-developed') });
+    };
+
+    // Better negatives: bake each frame's shader negative on idle, one at a time
+    let bakeTimer = 0;
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+    const queue = frames.slice();
+    const bakeNext = () => {
+      bakeTimer = 0;
+      if (!queue.length || !dev.supported) return;
+      if (dev.busy) {
+        bakeTimer = window.setTimeout(bakeNext, 400);
+        return;
+      }
+      dev.bakeNegative(queue.shift()!).then(() => {
+        bakeTimer = window.setTimeout(() => idle(bakeNext), 120);
+      });
+    };
+    bakeTimer = window.setTimeout(() => idle(bakeNext), 1200);
+
+    // First time the strip is in view, the initial frame develops
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        if (!frames[index].classList.contains('is-developed') && !dev.busy) develop(index);
+      },
+      { threshold: 0.5 },
+    );
+    io.observe(stage);
+
+    /** Focus a frame: send the old one back to negative, update the captions. Development starts separately. */
     const focus = (i: number) => {
+      if (i !== index) {
+        dev.cancel(); // an interrupted frame snaps back to its negative
+        frames[index].classList.remove('is-developed');
+      }
       index = i;
-      frames.forEach((f, k) => f.classList.toggle('is-developed', k === i));
       if (countEl) countEl.textContent = pad(i + 1);
       if (sleeveEl && frames[i].dataset.sleeve) sleeveEl.textContent = frames[i].dataset.sleeve!;
     };
@@ -688,7 +768,7 @@ const collage = layerSpec.map((spec, li) => {
       const advance = (i: number) => {
         if (i === index) return;
         announce(i);
-        gsap.to(pos, { v: i, ...ADVANCE, overwrite: true, onUpdate: render });
+        gsap.to(pos, { v: i, ...ADVANCE, overwrite: true, onUpdate: render, onComplete: () => develop(i) });
       };
 
       // About 0.6 viewport of scroll per frame. Progress is quantised to whole
@@ -759,6 +839,7 @@ const collage = layerSpec.map((spec, li) => {
     // Mobile: native scroll-snap; the frame nearest the centre is the developed one. Collage stays still.
     mm.add('(max-width: 767px)', () => {
       let raf = 0;
+      let settle = 0;
       const update = () => {
         raf = 0;
         if (!centres.length) measure();
@@ -771,6 +852,14 @@ const collage = layerSpec.map((spec, li) => {
       };
       const queue = () => {
         if (!raf) raf = requestAnimationFrame(update);
+        // scroll-snap settled on a frame: develop it
+        clearTimeout(settle);
+        settle = window.setTimeout(() => {
+          if (!frames[index].classList.contains('is-developed') && !dev.busy) {
+            const r = stage.getBoundingClientRect();
+            if (r.top < innerHeight && r.bottom > 0) develop(index);
+          }
+        }, 120);
       };
       const onResize = () => {
         measure();
@@ -794,6 +883,7 @@ const collage = layerSpec.map((spec, li) => {
 
       return () => {
         if (raf) cancelAnimationFrame(raf);
+        clearTimeout(settle);
         viewport.removeEventListener('scroll', queue);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);
@@ -801,6 +891,11 @@ const collage = layerSpec.map((spec, li) => {
       };
     });
 
-    return () => mm.revert();
+    return () => {
+      clearTimeout(bakeTimer);
+      io.disconnect();
+      mm.revert();
+      dev.destroy();
+    };
   });
 </script>
