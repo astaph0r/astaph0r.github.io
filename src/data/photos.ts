@@ -16,17 +16,16 @@ export interface Photo {
   year: number;
 }
 
-// STOCK STAND-INS: replace with your own frames (set `file`, remove `unsplash`)
+// Your scans, exported from scans/*.tif by `pnpm photos`.
+// TODO(ankit): fill in the real stock, place and year for each frame.
 export const photos: Photo[] = [
-  { unsplash: '1587474260584-136574528ed5', alt: 'India Gate at dusk', orientation: 'portrait', place: 'New Delhi', film: 'Portra 400', year: 2025 },
-  { unsplash: '1449824913935-59a10b8d2000', alt: 'A long city street between tall buildings', orientation: 'landscape', place: 'City street', film: 'Tri-X 400', year: 2025 },
-  { unsplash: '1477587458883-47145ed94245', alt: 'Street outside a pink sandstone palace', orientation: 'portrait', place: 'Jaipur', film: 'Gold 200', year: 2024 },
-  { unsplash: '1519501025264-65ba15a82390', alt: 'Wet street at night under city lights', orientation: 'landscape', place: 'Night street', film: 'CineStill 800T', year: 2024 },
-  { unsplash: '1441974231531-c6227db76b6e', alt: 'Path through a sunlit forest', orientation: 'portrait', place: 'Forest trail', film: 'Portra 160', year: 2024 },
-  { unsplash: '1548013146-72479768bada', alt: 'A white marble monument seen through an arch', orientation: 'portrait', place: 'Agra', film: 'Ektar 100', year: 2023 },
-  { unsplash: '1506905925346-21bda4d32df4', alt: 'Mountain peaks above a sea of clouds', orientation: 'landscape', place: 'Above the clouds', film: 'HP5+', year: 2023 },
-  { unsplash: '1470071459604-3b5ec3a7fe05', alt: 'Green hills in morning fog', orientation: 'portrait', place: 'Hills', film: 'Portra 400', year: 2023 },
-  { unsplash: '1507525428034-b723cf961d3e', alt: 'Calm sea meeting a sandy beach', orientation: 'landscape', place: 'Coast', film: 'Gold 200', year: 2022 },
+  { file: '409-boat-at-the-jetty.jpg', alt: 'A man holding a child at a jetty, a fishing boat on the river behind them', orientation: 'landscape', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '508-bullock-cart-on-the-beach.jpg', alt: 'A bullock cart crossing a wide, hazy beach', orientation: 'landscape', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '514-dog-on-the-shore.jpg', alt: 'A dog sitting alone on a flat, empty beach', orientation: 'landscape', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '352-dog-at-the-gate.jpg', alt: 'A dog grinning at the camera in a sunny courtyard', orientation: 'portrait', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '622-bougainvillea-street.jpg', alt: 'People and a motorbike on a street under a bougainvillea in bloom', orientation: 'landscape', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '511-dog-on-the-beach.jpg', alt: 'A dog sitting on an empty beach under a pale, hazy sky', orientation: 'portrait', place: 'Place TBC', film: 'Film TBC', year: 2025 },
+  { file: '559-mirror.jpg', alt: 'A man photographing himself in a mirror, camera raised to his eye', orientation: 'landscape', place: 'Place TBC', film: 'Film TBC', year: 2025 },
 ];
 
 export const hasStandIns = photos.some((p) => !p.file && p.unsplash);

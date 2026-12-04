@@ -25,3 +25,6 @@ pnpm-debug.log*
 
 # personal documents (contain contact details)
 Resume.pdf
+
+# full-resolution photo scans (16-bit TIFF masters); web copies are exported to src/assets/photos
+scans/

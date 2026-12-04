@@ -133,7 +133,7 @@ const collage = layerSpec.map((spec, li) => {
             return (
               <span class="print" style={`--x:${pr.x}%;--y:${pr.y}%;--w:${pr.w};--r:${pr.rot}deg;--ar:${ph.orientation === 'portrait' ? '2 / 3' : '3 / 2'}`}>
                 {img ? (
-                  <Image src={img} alt={alt} widths={[240, 420]} sizes="30vw" class="print__img" draggable="false" />
+                  <Image src={img} alt={alt} width={420} widths={[240, 420]} sizes="30vw" class="print__img" draggable="false" />
                 ) : ph.unsplash ? (
                   <img
                     src={unsplashUrl(ph.unsplash, ph.orientation, 420)}
@@ -204,7 +204,9 @@ const collage = layerSpec.map((spec, li) => {
                       <Image
                         src={img}
                         alt={photo.alt}
-                        widths={[480, 800, 1200]}
+                        width={1200}
+                        widths={[480, 800, 1200, 2560]}
+                        quality={85}
                         sizes="(min-width: 768px) 38vw, 70vw"
                         class="film-img dev__img"
                         data-stock={stockFor(photo.film)}

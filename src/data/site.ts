@@ -119,6 +119,6 @@ export const notes = {
   hero: 'online I’m astaph0r.\nthe 0 is a zero.',
   about: 'AI by day,\nfilm camera by weekend',
   work: 'the pictures move.\ncouldn’t help it.',
-  photos: 'stand-ins for now.\nreal scans coming soon.',
+  photos: 'my own rolls.\nmore on the way.',
   terminal: 'psst: press ` ',
 };

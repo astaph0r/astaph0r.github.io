@@ -68,6 +68,7 @@ Reduced motion: no smooth scroll, no pinning, no scrub; everything is simply vis
 ## Code map
 
 - `src/data/site.ts`: all text content (name, headline, about, experience, capabilities, socials)
+- Photos: drop 16-bit TIFF masters in `scans/` (git-ignored), run `pnpm photos` to export full-resolution sRGB JPEGs (q92, 4:4:4, metadata stripped) to `src/assets/photos/`, then list them in `src/data/photos.ts`. Astro builds the AVIF/WebP sizes; sideways scans get a turn in `ROTATE` in `scripts/export-photos.mjs`
 - `src/content/projects/*.md`: one file per project; put a `cover` image next to it when ready
 - `src/scripts/motion/`: `core.ts` (GSAP + Lenis + per-page setup via `onPage`), `reveal.ts` (`data-reveal` attributes), `tokens.ts` (shared easing and timing)
 - `src/components/`: one component per section, each with its own scroll script. `FilmBackdrop` and `FilmRail` were removed in the paper redesign
@@ -87,4 +88,4 @@ Reduced motion: no smooth scroll, no pinning, no scrub; everything is simply vis
 - Display name, role, a headline in your own words, and a short about statement
 - 3–5 real projects: what it is, why it matters, stack, links, one good screenshot each
 - Work history, socials, contact email, city and time zone
-- 6–12 film scans for `src/assets/photos/` (with film stock, place, year), and your Now details: book, album, camera and stock
+- ✅ 7 film scans added (2026-12-04); still need their film stock, place and year (`Film TBC` / `Place TBC` in `src/data/photos.ts`), and your Now details: book, album, camera and stock
