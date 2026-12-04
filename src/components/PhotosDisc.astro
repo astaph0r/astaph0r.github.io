@@ -1,0 +1,753 @@
+---
+/**
+ * Photos as a Kodak Disc negative (the home page photo section).
+ * A big disc hangs off the right edge. Scrolling through the pinned section
+ * turns it one notch per frame, bringing a frame to the gate on its visible
+ * left side, where that frame develops on the disc: blank emulsion, the
+ * developer's ripple, the latent image, the negative. Frames already passed stay
+ * developed. Beside the disc a paper print of the frame comes up from white;
+ * clicking it (or the frame at the gate) opens the full-screen memory view.
+ * Portrait shots sit sideways on the disc, as they do on real film.
+ *
+ * The earlier 35mm strip lives on in Photos.astro (git tag `photos-strip`);
+ * switch back in src/pages/index.astro.
+ */
+import { getImage, Image } from 'astro:assets';
+import FrameLabel from './FrameLabel.astro';
+import { photoImage, photos } from '../data/photos';
+import { stockFor } from '../scripts/film/model';
+
+const SLOTS = 15;
+const STEP = 360 / SLOTS;
+const pad = (n: number) => String(n).padStart(2, '0');
+const shots = photos
+  .flatMap((p) => {
+    const img = photoImage(p);
+    return img ? [{ p, img, portrait: img.height > img.width }] : [];
+  })
+  .slice(0, SLOTS);
+const srcs = await Promise.all(shots.map((s) => getImage({ src: s.img, width: 900, format: 'webp', quality: 85 })));
+
+// ---- Disc geometry, in units where the radius is 100 (angles clockwise from 12 o'clock) ----
+const P = (r: number, deg: number) => {
+  const t = (deg * Math.PI) / 180;
+  return `${(r * Math.sin(t)).toFixed(2)},${(-r * Math.cos(t)).toFixed(2)}`;
+};
+// frames run anticlockwise, so turning the disc clockwise brings the next one up to the gate
+const slotAngle = (k: number) => -k * STEP;
+
+// Outer rim: one flat tab per frame, a small notch cut between tabs
+let rim = `M ${P(98, -10.4)}`;
+for (let i = 0; i < SLOTS; i++) {
+  const c = i * STEP;
+  rim += ` L ${P(98, c + 10.4)} L ${P(90.5, c + 10.4)} A 90.5 90.5 0 0 1 ${P(90.5, c + 13.6)} L ${P(98, c + 13.6)}`;
+}
+rim += ' Z';
+// each frame is a rectangle standing on the radius, long side outward: r 61.5 to 93.5, 24 wide
+const FRAME = { top: -93.5, h: 32, w: 24 };
+const band = Array.from({ length: SLOTS }, (_, i) => P(58.5, i * STEP + 12)).join(' ');
+
+// Barcode arc on the inner band
+const rng = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const r = rng(904);
+const bars: string[] = [];
+for (let th = -64; th < 64; ) {
+  const w = r() < 0.5 ? 0.45 : 1.1;
+  bars.push([P(45.5, th), P(54, th), P(54, th + w), P(45.5, th + w)].join(' '));
+  th += w + 0.75 + r() * 0.4;
+}
+const tabs = Array.from({ length: SLOTS }, (_, k) => ({ n: k + 1, a: slotAngle(k) }));
+const codes = tabs.map(({ n, a }) => ({ n, a: a + 12 }));
+const keyX = (11.5 * Math.sin((-38 * Math.PI) / 180)).toFixed(2);
+const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
+---
+
+<section id="photos" class="dstage scroll-mt-nav" data-dstage>
+  <header class="hud">
+    <FrameLabel n={5}>Off the clock</FrameLabel>
+    <h2 class="font-serif hud__title">Through a <em>viewfinder</em></h2>
+    <p class="hud__lead text-ink-soft">
+      When I&rsquo;m not shipping code I&rsquo;m usually shooting film. Slow, manual, no undo: the opposite of my day job.
+    </p>
+  </header>
+
+  <div class="prints" data-prints>
+    {shots.map(({ p, img }, i) => (
+      <figure class="sheet" data-sheet={i} data-film={p.film} data-place={p.place} data-year={p.year} aria-hidden={i ? 'true' : 'false'}>
+        <button type="button" class="sheet__btn" data-sheet-open={i} tabindex={i ? -1 : 0} aria-label={`Enlarge: ${p.alt}`}>
+          <Image src={img} alt={p.alt} widths={[600, 1000, 1600, 2560]} width={1600} sizes="(min-width: 720px) 50vw, 90vw" quality={85} class="sheet__img" draggable="false" />
+        </button>
+        <figcaption class="sheet__cap label">{pad(i + 1)}A &#9656; {p.film} &middot; {p.place} {p.year}</figcaption>
+      </figure>
+    ))}
+  </div>
+
+  <div class="disc-shadow" aria-hidden="true"></div>
+  <div class="disc" data-disc tabindex="0" role="region" aria-roledescription="carousel" aria-label="Disc negative: arrow keys turn it one frame, Enter enlarges">
+    <svg class="disc__svg" viewBox="-100 -100 200 200" aria-hidden="true">
+      <defs>
+        <radialGradient id="disc-base" r="0.5">
+          <stop offset="0.55" stop-color="#b98548" />
+          <stop offset="0.86" stop-color="#a06c33" />
+          <stop offset="1" stop-color="#7f5224" />
+        </radialGradient>
+        <linearGradient id="disc-cell" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#4a2b12" />
+          <stop offset="1" stop-color="#3a210d" />
+        </linearGradient>
+        <path id="disc-inner" d={`M ${P(50, 252)} A 50 50 0 0 0 ${P(50, 108)}`} />
+      </defs>
+      <path d={rim} fill="url(#disc-base)" />
+      <path d={rim} fill="none" stroke="#5b3714" stroke-width="0.5" opacity="0.6" />
+      {tabs.map(({ a }) => (
+        <rect x={-FRAME.w / 2 - 0.6} y={FRAME.top - 0.6} width={FRAME.w + 1.2} height={FRAME.h + 1.2} rx="0.5" fill="url(#disc-cell)" transform={`rotate(${a})`} />
+      ))}
+      <polygon points={band} fill="#c29257" />
+      <polygon points={band} fill="none" stroke="#6f4719" stroke-width="0.5" opacity="0.7" />
+      {bars.map((pts) => <polygon points={pts} fill="#3b230e" opacity="0.85" />)}
+      <text class="svg-mono" font-size="3.4" fill="#4a2c10" opacity="0.85"><textPath href="#disc-inner" startOffset="6%">KODAK HR 200 &#183; 15 EXP &#183; 904-35-00-10 &#183; A15</textPath></text>
+      {codes.map(({ n, a }) => (
+        <text class="svg-mono" font-size="3" fill="#5a3412" opacity="0.85" text-anchor="middle" dominant-baseline="central" transform={`rotate(${a}) translate(0,-80) rotate(90)`}>&#9652;{n}</text>
+      ))}
+      <circle r="43.5" fill="#161514" />
+      <circle r="42" fill="none" stroke="#3a3734" stroke-width="0.8" />
+      <circle r="37" fill="none" stroke="#0a0a0a" stroke-width="1.6" />
+      <circle r="35.6" fill="none" stroke="#2a2826" stroke-width="0.5" />
+      {tabs.map(({ n, a }) => (
+        <g transform={`rotate(${a}) translate(0,-29.5)`}>
+          <circle r="4.5" fill="#f1eee8" stroke="#9c9993" stroke-width="0.4" />
+          <text class="svg-sans" font-size="4.4" font-weight="700" fill="#111" text-anchor="middle" dominant-baseline="central">{n}</text>
+        </g>
+      ))}
+      <rect x="-3.2" y="-3.2" width="6.4" height="6.4" rx="0.6" fill="#2c2a28" stroke="#4a4744" stroke-width="0.4" transform={`rotate(${slotAngle(7) - 12}) translate(0,-22)`} />
+      <circle r="13.5" fill="#0d0c0c" />
+      <circle r="11.5" class="hole" />
+      <circle r="3.3" class="hole" cx={keyX} cy={keyY} />
+    </svg>
+
+    {shots.map(({ p, portrait }, k) => (
+      <div class="slot" style={`--a:${slotAngle(k)}deg`}>
+        <button
+          type="button"
+          class:list={['win', { 'is-portrait': portrait }]}
+          data-win={k}
+          data-src={srcs[k].src}
+          data-stock={stockFor(p.film)}
+          tabindex="-1"
+          aria-label={`Frame ${k + 1}: ${p.alt}`}
+        >
+          <span class="win__rot">
+            <span class="lyr lyr--blank"></span>
+            <img class="lyr lyr--lat" alt="" draggable="false" />
+            <img class="lyr lyr--neg" alt="" draggable="false" />
+            <span class="lyr lyr--ring"></span>
+          </span>
+        </button>
+      </div>
+    ))}
+  </div>
+  <div class="disc-sheen" aria-hidden="true"></div>
+  <div class="gate label" aria-hidden="true"><span>Gate</span> &#9654;</div>
+
+  <p class="count label text-ink-faint" aria-live="polite">
+    <span data-count>01 / 15</span>
+    <span class="count__hint">Scroll to turn &middot; click the print to enlarge</span>
+  </p>
+</section>
+
+<style>
+  .dstage {
+    /* disc diameter, and how much of it is on screen */
+    --D: min(150svh, 1500px);
+    --vis: 0.405;
+    --cy: 54%;
+    --u: calc(var(--D) / 200);
+    position: relative;
+    height: 100svh;
+    min-height: 560px;
+    overflow: hidden;
+  }
+  @media (max-width: 719px) {
+    .dstage {
+      --D: 210vw;
+      --vis: 0.39;
+      --cy: 78%;
+    }
+  }
+
+  .hud {
+    position: absolute;
+    z-index: 5;
+    left: var(--spacing-gutter);
+    top: 5.5rem;
+    max-width: 24rem;
+  }
+  .hud__title {
+    margin-top: 0.9rem;
+    font-size: clamp(2rem, 3.6vw, 3rem);
+    line-height: 1.05;
+  }
+  .hud__lead {
+    margin-top: 0.9rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  @media (max-width: 719px) {
+    .hud {
+      top: 4.5rem;
+      right: var(--spacing-gutter);
+    }
+    .hud__lead {
+      display: none;
+    }
+  }
+
+  /* ---- The print, in the free space left of the disc ---- */
+  .prints {
+    position: absolute;
+    z-index: 3;
+    left: var(--spacing-gutter);
+    right: calc(var(--vis) * var(--D) + clamp(2rem, 5vw, 5rem));
+    top: 15rem;
+    bottom: 3.5rem;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  @media (max-width: 719px) {
+    .prints {
+      right: var(--spacing-gutter);
+      top: 10rem;
+      bottom: auto;
+      height: 36svh;
+      place-items: start;
+    }
+  }
+  .sheet {
+    grid-area: 1 / 1;
+    margin: 0;
+    max-width: 100%;
+    max-height: 100%;
+    padding: clamp(0.5rem, 1.4vw, 1rem) clamp(0.5rem, 1.4vw, 1rem) 0;
+    background: #fbf9f4;
+    box-shadow:
+      0 1px 2px rgb(30 20 10 / 0.12),
+      0 14px 34px rgb(30 20 10 / 0.16);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .sheet.is-on {
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .sheet__btn {
+    display: block;
+    padding: 0;
+    cursor: zoom-in;
+  }
+  .sheet__btn:focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  .sheet__img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: min(52svh, 34rem);
+  }
+  @media (max-width: 719px) {
+    .sheet__img {
+      max-height: calc(36svh - 3rem);
+    }
+  }
+  .sheet__cap {
+    padding: 0.6rem 0 0.7rem;
+    font-size: 0.6rem;
+    color: var(--color-ink-faint);
+  }
+
+  /* ---- The disc ---- */
+  .disc,
+  .disc-shadow,
+  .disc-sheen {
+    position: absolute;
+    width: var(--D);
+    height: var(--D);
+    left: calc(100% - var(--vis) * var(--D));
+    top: calc(var(--cy) - var(--D) / 2);
+    border-radius: 50%;
+  }
+  .disc {
+    z-index: 2;
+    will-change: transform;
+    outline: none;
+    touch-action: pan-y;
+    cursor: grab;
+    transform: rotate(-90deg);
+  }
+  .disc:active {
+    cursor: grabbing;
+  }
+  /* shadow and sheen stay still while the disc turns (cheap, and the light does not rotate) */
+  .disc-shadow {
+    z-index: 1;
+    transform: translate(0.4%, 1.2%) scale(0.985);
+    background: radial-gradient(circle, rgb(40 22 6 / 0.34) 60%, rgb(40 22 6 / 0) 71%);
+    filter: blur(10px);
+  }
+  .disc-sheen {
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(118deg, transparent 38%, rgb(255 244 226 / 0.16) 47%, rgb(255 244 226 / 0.05) 53%, transparent 60%);
+    -webkit-mask-image: radial-gradient(circle, #000 69%, transparent 70%);
+    mask-image: radial-gradient(circle, #000 69%, transparent 70%);
+  }
+  .disc__svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+  }
+  .svg-mono {
+    font-family: var(--font-mono);
+    letter-spacing: 0.3px;
+  }
+  .svg-sans {
+    font-family: var(--font-sans);
+  }
+  .hole {
+    fill: var(--color-paper);
+  }
+
+  .slot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform: rotate(var(--a));
+  }
+  /* the picture: a rectangle on the radius, long side outward (matches FRAME in the frontmatter) */
+  .win {
+    position: absolute;
+    left: calc(-12 * var(--u));
+    top: calc(-93.5 * var(--u));
+    width: calc(24 * var(--u));
+    height: calc(32 * var(--u));
+    padding: 0;
+    overflow: hidden;
+    border-radius: calc(0.4 * var(--u));
+    cursor: pointer;
+  }
+  .win.is-gate {
+    cursor: zoom-in;
+  }
+  /* landscape shots are turned a quarter so they read upright at the gate (9 o'clock) */
+  .win__rot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(32 * var(--u));
+    height: calc(24 * var(--u));
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+  /* portrait shots fill the frame the way they were exposed: sideways at the gate */
+  .win.is-portrait .win__rot {
+    width: calc(24 * var(--u));
+    height: calc(32 * var(--u));
+    transform: translate(-50%, -50%);
+  }
+  .lyr {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  /* undeveloped emulsion: matte, dense, a faint sheen */
+  .lyr--blank {
+    background:
+      linear-gradient(160deg, rgb(255 230 200 / 0.08), transparent 40%),
+      #3d2410;
+  }
+  .lyr--lat,
+  .lyr--neg {
+    opacity: 0;
+  }
+  .lyr--lat:not([src]),
+  .lyr--neg:not([src]) {
+    visibility: hidden;
+  }
+  /* developer drop: a soft ring spreading from the middle */
+  .lyr--ring {
+    inset: auto;
+    left: 50%;
+    top: 50%;
+    width: 140%;
+    height: auto;
+    aspect-ratio: 1;
+    /* centred with margins (percentages of the window's width), so GSAP owns transform */
+    margin: -70% 0 0 -70%;
+    border-radius: 50%;
+    background: radial-gradient(circle, transparent 50%, rgb(255 226 190 / 0.4) 64%, transparent 70%);
+    opacity: 0;
+  }
+  /* no WebGL: approximate the stills with CSS filters on the plain image */
+  .win.is-css .lyr--lat {
+    filter: grayscale(1) contrast(0.35) brightness(0.55) sepia(0.6);
+  }
+  .win.is-css .lyr--neg {
+    filter: invert(1) sepia(0.5) saturate(1.6) hue-rotate(-12deg) contrast(0.8);
+  }
+
+  .gate {
+    position: absolute;
+    z-index: 4;
+    left: calc(100% - var(--vis) * var(--D) - 2.4rem);
+    top: var(--cy);
+    translate: 0 -50%;
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    color: var(--color-accent);
+    font-size: 0.6rem;
+  }
+  .count {
+    position: absolute;
+    z-index: 4;
+    left: var(--spacing-gutter);
+    bottom: 1.25rem;
+    display: flex;
+    gap: 1.5rem;
+    font-size: 0.65rem;
+    white-space: nowrap;
+  }
+  @media (hover: none), (max-width: 719px) {
+    .count__hint {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  import { getLenis, gsap, onPage, ScrollTrigger } from '../scripts/motion/core';
+  import { createRenderer, type FrameStills } from '../scripts/film/develop';
+  import type { StockId } from '../scripts/film/model';
+  import { getSettings, isTyping } from '../scripts/film/state';
+
+  const STEP = 24;
+  const GATE = -90; // the gate is at 9 o'clock
+  const FRAME_VH = 0.6; // scroll distance per frame, in viewport heights
+
+  onPage(({ motion }) => {
+    const stage = document.querySelector<HTMLElement>('[data-dstage]');
+    if (!stage) return;
+    const disc = stage.querySelector<HTMLElement>('[data-disc]')!;
+    const wins = [...stage.querySelectorAll<HTMLButtonElement>('[data-win]')];
+    const sheets = [...stage.querySelectorAll<HTMLElement>('[data-sheet]')];
+    const count = stage.querySelector<HTMLElement>('[data-count]')!;
+    const total = wins.length;
+    if (!total) return;
+    const last = total - 1;
+    const rotFor = (i: number) => GATE + i * STEP;
+    const layer = (k: number, name: string) => wins[k].querySelector<HTMLElement>(`.lyr--${name}`)!;
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    let index = 0;
+    let started = false; // the section has come into view: frames may develop
+    let viewOpen = false;
+    let dead = false;
+    const developed = new Set<number>();
+    const timelines = new Map<number, gsap.core.Timeline>();
+
+    // ---- Stills: baked off-screen by the same renderer as the strip, one frame at a time ----
+    const rend = createRenderer();
+    const baked: (Promise<boolean> | undefined)[] = [];
+    const urls: string[] = [];
+    const loadImg = (src: string) =>
+      new Promise<HTMLImageElement>((res, rej) => {
+        const im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.decoding = 'async';
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = src;
+      });
+    function bake(k: number): Promise<boolean> {
+      const done = baked[k];
+      if (done) return done;
+      const w = wins[k];
+      baked[k] = (async () => {
+        const src = w.dataset.src!;
+        let s: FrameStills | null = null;
+        try {
+          const img = await loadImg(src);
+          const rot = w.querySelector<HTMLElement>('.win__rot')!;
+          if (rend.supported && motion) {
+            s = await rend.render(img, w.dataset.stock as StockId, { w: rot.offsetWidth, h: rot.offsetHeight }, k + 1, getSettings());
+          }
+        } catch {
+          /* fall back below */
+        }
+        if (dead) return false;
+        const set = (name: string, url: string) => ((layer(k, name) as HTMLImageElement).src = url);
+        if (s) {
+          set('lat', s.latent);
+          set('neg', s.negative);
+          urls.push(s.latent, s.negative, s.glow, s.positive);
+          s.bitmap.close();
+        } else {
+          w.classList.add('is-css');
+          set('lat', src);
+          set('neg', src);
+        }
+        await Promise.all(['lat', 'neg'].map((n) => (layer(k, n) as HTMLImageElement).decode().catch(() => {})));
+        return true;
+      })();
+      return baked[k]!;
+    }
+
+    // ---- Developing a frame on the disc ----
+    async function develop(k: number, animate = true) {
+      if (developed.has(k)) return;
+      developed.add(k);
+      if (!animate || !motion) {
+        await bake(k);
+        gsap.set(layer(k, 'neg'), { opacity: 1 });
+        return;
+      }
+      // the drop lands straight away; the image waits for its stills
+      gsap.fromTo(layer(k, 'ring'), { scale: 0, opacity: 0.9 }, { scale: 1.5, opacity: 0, duration: 0.9, ease: 'power2.out' });
+      await bake(k);
+      if (dead) return;
+      const tl = gsap
+        .timeline()
+        .fromTo(layer(k, 'lat'), { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'sine.inOut' }, 0)
+        .fromTo(layer(k, 'neg'), { opacity: 0 }, { opacity: 1, duration: 0.75, ease: 'sine.inOut' }, 0.3)
+        .to(layer(k, 'lat'), { opacity: 0, duration: 0.35 }, 0.85);
+      timelines.set(k, tl);
+    }
+
+    // ---- The print beside the disc: from blank paper, shadows first, colour last ----
+    let shown = -1;
+    function showPrint(i: number) {
+      if (i === shown) return;
+      const out = sheets[shown];
+      const inn = sheets[i];
+      if (out) {
+        gsap.to(out, { opacity: 0, y: 10, duration: motion ? 0.35 : 0, ease: 'power2.in', onComplete: () => out.classList.remove('is-on') });
+        out.setAttribute('aria-hidden', 'true');
+        out.querySelector('button')!.tabIndex = -1;
+      }
+      shown = i;
+      inn.classList.add('is-on');
+      inn.setAttribute('aria-hidden', 'false');
+      inn.querySelector('button')!.tabIndex = 0;
+      const img = inn.querySelector('img')!;
+      gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, delay: motion ? 0.2 : 0, ease: 'power2.out' });
+      gsap.fromTo(
+        img,
+        { filter: 'brightness(2.4) contrast(0.2) saturate(0)' },
+        { filter: 'brightness(1) contrast(1) saturate(1)', duration: motion ? 2.2 : 0, delay: motion ? 0.3 : 0, ease: 'power2.out', clearProps: 'filter' },
+      );
+    }
+
+    // ---- Turning the disc ----
+    let arrive: gsap.core.Tween | null = null;
+    function turn(i: number, animate = true) {
+      const prev = index;
+      index = Math.max(0, Math.min(last, i));
+      // frames that went past the gate on the way are developed too, without the show
+      if (started) for (let k = Math.min(prev, index) + 1; k < Math.max(prev, index); k++) develop(k, false);
+      const dur = animate && motion ? 0.8 : 0;
+      gsap.to(disc, { rotate: rotFor(index), duration: dur, ease: 'power3.inOut', overwrite: true });
+      count.textContent = `${pad(index + 1)} / 15`;
+      wins.forEach((w, k) => w.classList.toggle('is-gate', k === index));
+      arrive?.kill();
+      if (!started) return;
+      const target = index;
+      arrive = gsap.delayedCall(dur * 0.7, () => {
+        if (target !== index || dead) return;
+        develop(target);
+        showPrint(target);
+        [target + 1, target - 1, target + 2].filter((k) => k >= 0 && k <= last).forEach((k) => bake(k));
+      });
+    }
+    let stepTo = (i: number) => turn(i);
+
+    gsap.set(disc, { rotate: rotFor(0) });
+    turn(0, false);
+
+    // Start developing once the section is mostly in view; bake the first frame a little before
+    const startST = ScrollTrigger.create({
+      trigger: stage,
+      start: 'top 85%',
+      once: true,
+      onEnter: () => bake(0),
+    });
+    const goST = ScrollTrigger.create({
+      trigger: stage,
+      start: 'top 40%',
+      once: true,
+      onEnter: () => {
+        started = true;
+        turn(index, false);
+      },
+    });
+
+    // Pinned: scroll position picks the frame (quantised), like the strip's ratchet
+    let pinST: ScrollTrigger | null = null;
+    if (motion) {
+      const indexAt = (p: number) => Math.min(last, Math.floor(p * total));
+      pinST = ScrollTrigger.create({
+        trigger: stage,
+        start: 'top top',
+        end: () => `+=${total * FRAME_VH * innerHeight}`,
+        pin: true,
+        invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          const i = indexAt(self.progress);
+          if (i !== index) turn(i);
+        },
+      });
+      stepTo = (i: number) => {
+        i = Math.max(0, Math.min(last, i));
+        const st = pinST!;
+        if (st.isActive || (scrollY >= st.start && scrollY <= st.end)) {
+          const y = st.start + ((i + 0.5) / total) * (st.end - st.start);
+          const lenis = getLenis();
+          if (lenis) lenis.scrollTo(y, { immediate: true, force: true });
+          else window.scrollTo(0, y);
+        }
+        turn(i);
+      };
+    }
+
+    // ---- Full-screen memory view ----
+    function openMemory(i: number) {
+      const sheet = sheets[i];
+      const im = sheet.querySelector('img')!;
+      if (!sheet.classList.contains('is-on')) return;
+      viewOpen = true;
+      document.dispatchEvent(
+        new CustomEvent('photos:open', {
+          detail: {
+            index: i,
+            rect: im.getBoundingClientRect(),
+            src: im.currentSrc || im.src,
+            srcset: im.srcset,
+            sizes: '100vw',
+            alt: im.alt,
+            film: sheet.dataset.film,
+            place: sheet.dataset.place,
+            year: sheet.dataset.year,
+            code: `${pad(i + 1)}A`,
+          },
+        }),
+      );
+    }
+    const onClosed = () => (viewOpen = false);
+    document.addEventListener('photos:closed', onClosed);
+
+    const onSheetClick = (e: MouseEvent) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sheet-open]');
+      if (b) openMemory(Number(b.dataset.sheetOpen));
+    };
+    stage.addEventListener('click', onSheetClick);
+
+    // ---- Keys: arrows turn the disc while the section is on screen; Enter on the disc enlarges ----
+    const inView = () => {
+      const r = stage.getBoundingClientRect();
+      return r.top < innerHeight * 0.5 && r.bottom > innerHeight * 0.5;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (viewOpen || isTyping(e) || !inView()) return;
+      if ((e.key === 'Enter' || e.key === ' ') && document.activeElement === disc) {
+        e.preventDefault();
+        return openMemory(index);
+      }
+      const dir = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 0;
+      if (!dir) return;
+      const next = index + dir;
+      if (next < 0 || next > last) return; // at the ends, leave the key to the page
+      e.preventDefault();
+      stepTo(next);
+    };
+    document.addEventListener('keydown', onKey);
+
+    // ---- Drag the disc around its hub; it snaps to the nearest frame. A click picks a frame. ----
+    const ptrAngle = (e: PointerEvent) => {
+      const r = disc.getBoundingClientRect();
+      return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
+    };
+    let dragging = false;
+    let moved = 0;
+    let startPtr = 0;
+    let startRot = 0;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      dragging = true;
+      moved = 0;
+      startPtr = ptrAngle(e);
+      startRot = Number(gsap.getProperty(disc, 'rotate')) || 0;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      let d = ptrAngle(e) - startPtr;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      moved = Math.max(moved, Math.abs(d));
+      if (moved < 1.5) return;
+      if (!disc.hasPointerCapture(e.pointerId)) disc.setPointerCapture(e.pointerId);
+      gsap.killTweensOf(disc);
+      gsap.set(disc, { rotate: Math.max(rotFor(0) - 10, Math.min(rotFor(last) + 10, startRot + d)) });
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved < 1.5) {
+        const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-win]');
+        if (!hit) return;
+        const k = Number(hit.dataset.win);
+        return k === index ? openMemory(k) : stepTo(k);
+      }
+      const a = Number(gsap.getProperty(disc, 'rotate')) || 0;
+      stepTo(Math.round((a - GATE) / STEP));
+    };
+    disc.addEventListener('pointerdown', onDown);
+    disc.addEventListener('pointermove', onMove);
+    disc.addEventListener('pointerup', onUp);
+    disc.addEventListener('pointercancel', onUp);
+
+    return () => {
+      dead = true;
+      arrive?.kill();
+      timelines.forEach((t) => t.kill());
+      gsap.killTweensOf(disc);
+      startST.kill();
+      goST.kill();
+      pinST?.kill();
+      rend.destroy();
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      document.removeEventListener('photos:closed', onClosed);
+      document.removeEventListener('keydown', onKey);
+      stage.removeEventListener('click', onSheetClick);
+      disc.removeEventListener('pointerdown', onDown);
+      disc.removeEventListener('pointermove', onMove);
+      disc.removeEventListener('pointerup', onUp);
+      disc.removeEventListener('pointercancel', onUp);
+    };
+  });
+</script>

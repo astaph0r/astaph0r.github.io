@@ -1,0 +1,28 @@
+---
+/**
+ * LAB: the saved 35mm film-strip photo section (with the scroll-driven
+ * development transition), kept to come back to. The home page now shows the
+ * Kodak Disc; switch back with the PHOTOS constant in src/pages/index.astro.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Photos from '../../components/Photos.astro';
+import PhotoMemory from '../../components/PhotoMemory.astro';
+---
+
+<BaseLayout title="Lab: film strip (saved)">
+  <main class="lab-strip">
+    <p class="label container-site text-ink-faint">
+      <span class="text-accent">LAB</span> &#9656; Saved version: 35mm strip &middot;
+      <a href="/" class="link-line">Home (disc)</a>
+    </p>
+    <Photos />
+    <div style="height: 60vh"></div>
+  </main>
+  <PhotoMemory />
+</BaseLayout>
+
+<style>
+  .lab-strip {
+    padding-top: 6rem;
+  }
+</style>

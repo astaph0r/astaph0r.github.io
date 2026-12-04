@@ -7,9 +7,14 @@ import Work from '../components/Work.astro';
 import Experience from '../components/Experience.astro';
 import Capabilities from '../components/Capabilities.astro';
 import Photos from '../components/Photos.astro';
+import PhotosDisc from '../components/PhotosDisc.astro';
 import PhotoMemory from '../components/PhotoMemory.astro';
 import Now from '../components/Now.astro';
 import Contact from '../components/Contact.astro';
+
+// Which photo section the home page shows: 'disc' (Kodak Disc) or 'strip' (the saved
+// 35mm strip with the development transition; also at /lab/strip and git tag photos-strip)
+const PHOTOS: 'disc' | 'strip' = 'disc';
 ---
 
 <BaseLayout>
@@ -20,7 +25,7 @@ import Contact from '../components/Contact.astro';
     <Work />
     <Experience />
     <Capabilities />
-    <Photos />
+    {PHOTOS === 'disc' ? <PhotosDisc /> : <Photos />}
     <Now />
   </main>
   <PhotoMemory />

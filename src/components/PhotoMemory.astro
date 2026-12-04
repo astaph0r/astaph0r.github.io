@@ -240,13 +240,14 @@
     const vw = () => window.innerWidth;
     const vh = () => window.innerHeight;
 
-    /** Size and place the image box: cover, or contain when cover would crop too much (portrait phones). */
+    /** Size and place the image box. Portrait shots fit the screen height (never stretched to the width);
+     *  landscape ones cover, or contain when cover would crop too much (portrait phones). */
     function layout() {
       const W = vw();
       const H = vh();
       const cover = Math.max(W / ar, H) * 1; // height of the image box at cover
       const contain = Math.min(W / ar, H);
-      const h = cover / contain > 1.6 ? contain : cover;
+      const h = ar < 1 ? H : cover / contain > 1.6 ? contain : cover;
       const w = h * ar;
       Object.assign(fit.style, { width: `${w}px`, height: `${h}px`, left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px` });
       return { w, h };
