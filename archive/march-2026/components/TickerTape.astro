@@ -1,0 +1,59 @@
+---
+import { marquee as skills } from '../data/site';
+---
+
+<div class="ticker" aria-label="Skills ticker">
+  <div class="ticker__track">
+    {[...skills, ...skills].map((skill) => (
+      <span class="ticker__item">
+        <span class="ticker__text">{skill}</span>
+        <span class="ticker__dot" aria-hidden="true">•</span>
+      </span>
+    ))}
+  </div>
+</div>
+
+<style>
+  .ticker {
+    background-color: var(--color-navy);
+    overflow: hidden;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    border-bottom: none;
+  }
+
+  .ticker__track {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    animation: ticker 30s linear infinite;
+    will-change: transform;
+  }
+
+  .ticker__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .ticker__text {
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--color-cream);
+    padding: 0 20px;
+  }
+
+  .ticker__dot {
+    color: var(--color-salmon);
+    font-size: 14px;
+  }
+
+  @keyframes ticker {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+</style>

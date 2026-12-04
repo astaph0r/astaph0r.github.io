@@ -1,0 +1,99 @@
+---
+import FrameLabel from './FrameLabel.astro';
+import { now } from '../data/site';
+
+const updated = new Date(`${now.updated}-01T00:00:00Z`).toLocaleDateString('en-GB', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const items = [
+  { label: 'Building', value: now.building },
+  { label: 'Reading', value: now.reading },
+  { label: 'Listening', value: now.listening },
+];
+const { roll } = now;
+---
+
+<section id="now" class="scroll-mt-nav border-t border-rule py-section" data-now>
+  <div class="container-site grid gap-12 md:grid-cols-12 md:gap-8">
+    <div class="md:col-span-4">
+      <FrameLabel n={6}>Now</FrameLabel>
+      <h2 class="mt-6 font-serif text-h2" data-reveal="lines">Right <em>now</em></h2>
+      <p class="label mt-6 text-ink-faint">Updated {updated}</p>
+    </div>
+
+    <div class="md:col-span-8">
+      <dl class="grid gap-8 sm:grid-cols-3" data-reveal="stagger">
+        {items.map((item) => (
+          <div class="border-t border-rule pt-4">
+            <dt class="label text-ink-soft">{item.label}</dt>
+            <dd class="mt-3 font-serif text-[1.625rem] leading-tight">{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <!-- The roll currently in the camera: one tick per frame -->
+      <div class="mt-16 border-t border-rule pt-4" data-roll>
+        <div class="label flex flex-wrap justify-between gap-2 text-ink-soft">
+          <span>On the camera</span>
+          <span>{roll.camera} &middot; {roll.film}</span>
+        </div>
+        <ol class="now__roll mt-6" aria-label={`${roll.shot} of ${roll.of} frames shot`}>
+          {Array.from({ length: roll.of }, (_, i) => (
+            <li class:list={['now__frame', { 'is-shot': i < roll.shot }]} data-roll-frame={i < roll.shot ? 'shot' : 'blank'} />
+          ))}
+        </ol>
+        <p class="mt-4 flex items-baseline gap-2">
+          <span class="font-serif text-h3">{roll.shot}</span>
+          <span class="label text-ink-soft">/ {roll.of} frames shot</span>
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .now__roll {
+    display: grid;
+    grid-template-columns: repeat(18, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+  @media (min-width: 640px) {
+    .now__roll {
+      grid-template-columns: repeat(36, minmax(0, 1fr));
+    }
+  }
+  .now__frame {
+    aspect-ratio: 2 / 3;
+    border: 1px solid var(--color-rule);
+    border-radius: 1px;
+  }
+  .now__frame.is-shot {
+    background-color: var(--color-ink);
+    border-color: var(--color-ink);
+  }
+  .now__frame.is-shot:last-of-type,
+  .now__frame.is-shot:has(+ .now__frame:not(.is-shot)) {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // Frames "expose" one after another, like advancing the film
+  onPage(({ motion }) => {
+    const roll = document.querySelector<HTMLElement>('[data-roll]');
+    if (!motion || !roll) return;
+    gsap.from(roll.querySelectorAll('[data-roll-frame="shot"]'), {
+      backgroundColor: 'transparent',
+      borderColor: 'var(--color-rule)',
+      duration: 0.25,
+      stagger: 0.045,
+      ease: 'none',
+      scrollTrigger: { trigger: roll, start: 'top 80%', once: true },
+    });
+  });
+</script>

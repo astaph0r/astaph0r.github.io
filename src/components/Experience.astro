@@ -1,0 +1,78 @@
+---
+import FrameLabel from './FrameLabel.astro';
+import { background, experience } from '../data/site';
+---
+
+<section id="experience" class="scroll-mt-nav py-section" data-experience>
+  <div class="container-site">
+    <div class="grid gap-6 md:grid-cols-12">
+      <FrameLabel n={3} class="md:col-span-4">Experience</FrameLabel>
+      <h2 class="font-serif text-h2 md:col-span-8" data-reveal="lines">Where I&rsquo;ve <em>worked</em></h2>
+    </div>
+
+    <ol class="mt-16 md:mt-24">
+      {experience.map((role) => (
+        <li class="exp__row relative grid gap-3 py-8 md:grid-cols-12 md:gap-8 md:py-10" data-exp-row>
+          <span class="exp__rule" data-exp-rule aria-hidden="true"></span>
+          <p class="label pt-2 text-ink-soft md:col-span-4" data-reveal="fade">
+            {role.start} &mdash; {role.end ?? 'Now'}
+          </p>
+          <div class="md:col-span-4" data-reveal="fade" data-reveal-delay="0.05">
+            <h3 class="font-serif text-h3">{role.title}</h3>
+            <p class="mt-2 text-ink-soft">{role.company}</p>
+          </div>
+          <div class="md:col-span-4 md:pt-2" data-reveal="fade" data-reveal-delay="0.1">
+            <p class="text-ink-soft">{role.summary}</p>
+          </div>
+          {role.highlights && (
+            <ul class="exp__highlights mt-4 space-y-4 md:col-span-8 md:col-start-5 md:mt-6" data-reveal="stagger">
+              {role.highlights.map((h) => (
+                <li class="grid grid-cols-[2.5rem_1fr] text-ink-soft">
+                  <span class="label pt-1 text-accent" aria-hidden="true">&#9656;</span>
+                  <span>{h}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ol>
+
+    <div class="mt-10 grid gap-3 md:grid-cols-12 md:gap-8" data-reveal="fade">
+      <p class="label pt-1 text-ink-faint md:col-span-4">Before that</p>
+      <div class="text-ink-soft md:col-span-8">
+        <p>{background.education}</p>
+        <p class="label mt-3 text-ink-faint">{background.extras.join(' · ')}</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .exp__rule {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background-color: var(--color-rule);
+    transform-origin: 0 50%;
+  }
+  .exp__row:last-child {
+    border-bottom: 1px solid var(--color-rule);
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // Each row's top rule draws across as it scrolls in
+  onPage(({ motion }) => {
+    if (!motion) return;
+    gsap.utils.toArray<HTMLElement>('[data-exp-row]').forEach((row) => {
+      gsap.fromTo(
+        row.querySelector('[data-exp-rule]'),
+        { scaleX: 0 },
+        { scaleX: 1, ease: 'none', scrollTrigger: { trigger: row, start: 'top 92%', end: 'top 60%', scrub: true } },
+      );
+    });
+  });
+</script>

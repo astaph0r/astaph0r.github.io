@@ -1,0 +1,55 @@
+---
+import TechCard from './TechCard.astro';
+import { skills } from '../data/site';
+
+const techItems = skills.map((s) => ({
+  icon: s.icon,
+  iconAlt: '',
+  title: s.area,
+  subtitle: s.items.join(', '),
+}));
+---
+
+<div class="arsenal">
+  <div class="arsenal__header">
+    <img src="/icons/monitor-icon.svg" alt="" width="25" height="20" class="arsenal__header-icon" />
+    <h2 class="heading-xl" style="color: var(--color-navy);">TECH ARSENAL</h2>
+  </div>
+
+  <div class="arsenal__grid" data-reveal="stagger">
+    {techItems.map((item) => (
+      <TechCard
+        icon={item.icon}
+        iconAlt={item.iconAlt}
+        title={item.title}
+        subtitle={item.subtitle}
+      />
+    ))}
+  </div>
+</div>
+
+<style>
+  .arsenal {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+    padding: 64px 48px;
+    background-color: var(--color-navy-5);
+  }
+
+  .arsenal__header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .arsenal__header-icon {
+    color: var(--color-salmon);
+  }
+
+  .arsenal__grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+</style>

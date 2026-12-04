@@ -1,0 +1,367 @@
+---
+/**
+ * Hidden terminal. Opens with ` (or ~), or the footer button.
+ * Content comes from src/data so commands never go stale.
+ */
+import { now, site, socials } from '../data/site';
+
+const data = {
+  name: site.name,
+  role: site.role,
+  intro: site.intro,
+  email: site.email,
+  socials,
+  now,
+  sections: ['about', 'work', 'experience', 'photos', 'now', 'contact'],
+};
+---
+
+<dialog class="term" aria-label="Terminal" data-terminal>
+  <div class="term__bar label">
+    <span>{site.handle}@portfolio: ~</span>
+    <button type="button" class="term__close" data-term-close aria-label="Close terminal">esc</button>
+  </div>
+  <div class="term__out" data-term-out aria-live="polite"></div>
+  <form class="term__form" data-term-form autocomplete="off">
+    <label class="term__prompt" for="term-input">&gt;</label>
+    <input id="term-input" class="term__input" data-term-input spellcheck="false" autocapitalize="off" />
+  </form>
+</dialog>
+
+<script type="application/json" id="terminal-data" set:html={JSON.stringify(data)} />
+
+<style>
+  .term {
+    position: fixed;
+    inset: auto var(--spacing-gutter) var(--spacing-gutter) auto;
+    margin: 0;
+    width: min(36rem, calc(100vw - 2 * var(--spacing-gutter)));
+    height: min(24rem, 70svh);
+    display: none;
+    flex-direction: column;
+    padding: 0;
+    --term-bg: #0a0807;
+    --term-fg: #f4eee5;
+    --term-faint: rgb(244 238 229 / 0.45);
+    --term-rule: rgb(244 238 229 / 0.14);
+    border: 1px solid var(--term-rule);
+    border-radius: 6px;
+    background-color: var(--term-bg);
+    color: var(--term-fg);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.45);
+  }
+  .term[open] {
+    display: flex;
+  }
+  .term::backdrop {
+    background: rgb(20 20 20 / 0.15);
+  }
+  .term__bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.6rem 0.9rem;
+    border-bottom: 1px solid var(--term-rule);
+    color: var(--term-faint);
+  }
+  .term__close {
+    color: inherit;
+    cursor: pointer;
+  }
+  .term__out {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.9rem;
+    white-space: pre-wrap;
+    overscroll-behavior: contain;
+  }
+  .term__out :global(.cmd) {
+    color: var(--term-faint);
+  }
+  .term__out :global(.hl) {
+    color: var(--color-accent);
+  }
+  .term__form {
+    display: flex;
+    gap: 0.6rem;
+    padding: 0.6rem 0.9rem 0.8rem;
+    border-top: 1px solid var(--term-rule);
+  }
+  .term__prompt {
+    color: var(--color-accent);
+  }
+  .term__input {
+    flex: 1;
+    background: transparent;
+    color: inherit;
+    outline: none;
+    caret-color: var(--color-accent);
+  }
+</style>
+
+<script>
+  import { getLenis, onPage, scrollTo } from '../scripts/motion/core';
+  import { stocks } from '../scripts/film/model';
+  import { getMode, getSettings, resetSettings, setMode, setSettings } from '../scripts/film/state';
+
+  type Data = {
+    name: string;
+    role: string;
+    intro: string;
+    email: string;
+    socials: { label: string; href: string }[];
+    now: {
+      updated: string;
+      building: string;
+      reading: string;
+      listening: string;
+      roll: { camera: string; film: string; shot: number; of: number };
+    };
+    sections: string[];
+  };
+
+  const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+
+  onPage(() => {
+    const dialog = document.querySelector<HTMLDialogElement>('[data-terminal]');
+    const out = dialog?.querySelector<HTMLElement>('[data-term-out]');
+    const form = dialog?.querySelector<HTMLFormElement>('[data-term-form]');
+    const input = dialog?.querySelector<HTMLInputElement>('[data-term-input]');
+    const raw = document.getElementById('terminal-data')?.textContent;
+    if (!dialog || !out || !form || !input || !raw) return;
+    const data = JSON.parse(raw) as Data;
+
+    const history: string[] = [];
+    let cursor = 0;
+    let greeted = false;
+
+    const print = (html: string) => {
+      out.insertAdjacentHTML('beforeend', `${html}\n`);
+      out.scrollTop = out.scrollHeight;
+    };
+
+    const open = () => {
+      if (dialog.open) return;
+      dialog.showModal();
+      getLenis()?.stop();
+      if (!greeted) {
+        print(`<span class="hl">${escape(data.name)}</span> portfolio shell. Type <span class="hl">help</span> to look around.`);
+        greeted = true;
+      }
+      input.focus();
+    };
+    const close = () => {
+      if (!dialog.open) return;
+      dialog.close();
+      getLenis()?.start(); // resume now: the 'close' event fires a tick later, too late for cd
+    };
+
+    const go = (section: string) => {
+      const target = document.getElementById(section);
+      if (!target) return print(`cd: no such section: ${escape(section)}`);
+      close();
+      scrollTo(target);
+    };
+
+    const commands: Record<string, (args: string[]) => void> = {
+      help: () =>
+        print(
+          [
+            'whoami            who is this',
+            'ls                list sections',
+            'cd <section>      go to a section',
+            'now               what I am up to',
+            'contact           how to reach me',
+            'socials           elsewhere on the internet',
+            'darkroom          safelight on / off',
+            'negative          view the page as a negative',
+            'paper             lights on: the page as a print',
+            'stock <name>      re-print photos on a film stock',
+            'expose <ev>       print exposure, -2 to +2 stops',
+            'enlarger          open the print controls (E)',
+            'grid              blueprint overlay (G)',
+            'reset             back to a neutral print',
+            'develop           develop the current roll',
+            'clear             clear the screen',
+            'exit              close the terminal',
+          ]
+            .map((l) => escape(l).replace(/^(\S+(?: &lt;\w+&gt;)?)/, '<span class="hl">$1</span>'))
+            .join('\n'),
+        ),
+      whoami: () => print(`${escape(data.name)}: ${escape(data.role)}\n${escape(data.intro)}`),
+      ls: () => print(data.sections.map((s) => `${s}/`).join('  ')),
+      cd: ([s]) => (s ? go(s.replace(/\/$/, '')) : print('usage: cd <section>   (try ls)')),
+      open: ([s]) => commands.cd([s]),
+      now: () => {
+        const n = data.now;
+        print(
+          [
+            `building   ${escape(n.building)}`,
+            `reading    ${escape(n.reading)}`,
+            `listening  ${escape(n.listening)}`,
+            `camera     ${escape(n.roll.camera)}, ${escape(n.roll.film)} (${n.roll.shot}/${n.roll.of})`,
+            `<span class="cmd">updated ${escape(n.updated)}</span>`,
+          ].join('\n'),
+        );
+      },
+      contact: () => print(`<a class="hl" href="mailto:${escape(data.email)}">${escape(data.email)}</a>`),
+      email: () => commands.contact([]),
+      socials: () =>
+        print(data.socials.map((s) => `<a class="hl" href="${escape(s.href)}" target="_blank" rel="noopener">${escape(s.label)}</a>`).join('  ')),
+      darkroom: ([arg]) => {
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'darkroom';
+        setMode(on ? 'darkroom' : 'projector');
+        print(on ? 'safelight on. mind the chemicals.' : 'lights on. your prints are safe.');
+      },
+      negative: ([arg]) => {
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'negative';
+        setMode(on ? 'negative' : 'projector');
+        print(on ? 'holding the page up to the light. orange mask and all.' : 'printed back to positive.');
+      },
+      paper: ([arg]) => {
+        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'paper';
+        setMode(on ? 'paper' : 'projector');
+        print(on ? 'lights on. a contact print, ink on paper.' : 'lights off. back to the projector.');
+      },
+      stock: ([arg]) => {
+        const current = getSettings().print;
+        const list = ['as-shot', ...stocks.map((s) => s.id)];
+        if (!arg) {
+          return print(
+            list
+              .map((id) => {
+                const s = stocks.find((x) => x.id === id);
+                const line = s ? `${id.padEnd(14)} ${s.name}, ${s.kind.toLowerCase()}, ISO ${s.iso}` : `${id.padEnd(14)} each frame on its own stock`;
+                return id === current ? `<span class="hl">* ${escape(line)}</span>` : `  ${escape(line)}`;
+              })
+              .join('\n') + '\n<span class="cmd">usage: stock &lt;id&gt;</span>',
+          );
+        }
+        const id = list.find((x) => x.startsWith(arg.toLowerCase()));
+        if (!id) return print(`stock: unknown film: ${escape(arg)}. try <span class="hl">stock</span>`);
+        setSettings({ print: id as 'as-shot' });
+        const s = stocks.find((x) => x.id === id);
+        print(s ? `re-printing every frame on ${escape(s.name)}. ${escape(s.note.toLowerCase())}` : 'back to as shot: every frame on its own stock.');
+      },
+      print: (args) => commands.stock(args),
+      expose: ([arg]) => {
+        const ev = Number(arg);
+        if (arg === undefined || Number.isNaN(ev)) return print(`exposure is ${getSettings().ev.toFixed(1)} EV. usage: expose +1`);
+        const clamped = Math.max(-2, Math.min(2, ev));
+        setSettings({ ev: clamped });
+        print(clamped > 0 ? `+${clamped} stops. brighter, softer shadows.` : clamped < 0 ? `${clamped} stops. denser, moodier.` : 'exposure back to box speed.');
+      },
+      enlarger: () => {
+        close();
+        document.dispatchEvent(new Event('enlarger:toggle'));
+      },
+      grid: () => {
+        close();
+        document.dispatchEvent(new Event('blueprint:toggle'));
+      },
+      blueprint: () => commands.grid([]),
+      reset: () => {
+        resetSettings();
+        setMode('projector');
+        print('neutral print, projector on.');
+      },
+      develop: () => {
+        const { shot, of } = data.now.roll;
+        if (shot < of) return print(`only ${shot}/${of} frames shot. finish the roll first.`);
+        print('developing... come back in 7 to 10 business days.');
+      },
+      sudo: () => print('permission denied. nice try though.'),
+      rm: () => print('rm: this is a portfolio, not production.'),
+      date: () => print(new Date().toString()),
+      echo: (args) => print(escape(args.join(' '))),
+      clear: () => (out.innerHTML = ''),
+      exit: () => close(),
+    };
+
+    const run = (line: string) => {
+      const [cmd = '', ...args] = line.trim().split(/\s+/);
+      print(`<span class="cmd">&gt; ${escape(line)}</span>`);
+      if (!cmd) return;
+      const fn = commands[cmd.toLowerCase()];
+      if (fn) fn(args);
+      else print(`command not found: ${escape(cmd)}. try <span class="hl">help</span>`);
+    };
+
+    const onSubmit = (e: SubmitEvent) => {
+      e.preventDefault();
+      const line = input.value;
+      input.value = '';
+      if (line.trim()) history.push(line);
+      cursor = history.length;
+      run(line);
+    };
+
+    const onInputKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowUp' && cursor > 0) {
+        input.value = history[--cursor];
+        e.preventDefault();
+      } else if (e.key === 'ArrowDown') {
+        cursor = Math.min(history.length, cursor + 1);
+        input.value = history[cursor] ?? '';
+        e.preventDefault();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const [cmd, partial] = input.value.split(/\s+/);
+        if (partial !== undefined && (cmd === 'cd' || cmd === 'open')) {
+          const match = data.sections.find((s) => s.startsWith(partial));
+          if (match) input.value = `${cmd} ${match}`;
+        } else if (partial !== undefined && (cmd === 'stock' || cmd === 'print')) {
+          const match = ['as-shot', ...stocks.map((s) => s.id)].find((s) => s.startsWith(partial));
+          if (match) input.value = `${cmd} ${match}`;
+        } else {
+          const match = Object.keys(commands).find((c) => c.startsWith(cmd ?? ''));
+          if (match) input.value = `${match} `;
+        }
+      }
+    };
+
+    // Global shortcut; ignored while typing in a field
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target instanceof Element ? e.target : document.body;
+      if (el.closest('input, textarea, [contenteditable="true"]') && el !== input) return;
+      if ((e.key === '`' || e.key === '~') && !dialog.open) {
+        e.preventDefault();
+        open();
+      } else if ((e.key === '`' || e.key === '~') && dialog.open && el === input) {
+        e.preventDefault();
+        close();
+      }
+    };
+
+    const onOpenClick = (e: Event) => {
+      if ((e.target as HTMLElement).closest('[data-term-open]')) open();
+    };
+    const onCloseClick = () => close();
+    const onClose = () => getLenis()?.start();
+    // Click on the backdrop closes it
+    const onDialogClick = (e: MouseEvent) => e.target === dialog && close();
+
+    const closeBtn = dialog.querySelector('[data-term-close]');
+    form.addEventListener('submit', onSubmit);
+    input.addEventListener('keydown', onInputKey);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onOpenClick);
+    closeBtn?.addEventListener('click', onCloseClick);
+    dialog.addEventListener('close', onClose);
+    dialog.addEventListener('click', onDialogClick);
+
+    return () => {
+      form.removeEventListener('submit', onSubmit);
+      input.removeEventListener('keydown', onInputKey);
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onOpenClick);
+      closeBtn?.removeEventListener('click', onCloseClick);
+      dialog.removeEventListener('close', onClose);
+      dialog.removeEventListener('click', onDialogClick);
+      close();
+    };
+  });
+</script>

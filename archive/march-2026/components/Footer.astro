@@ -1,0 +1,203 @@
+---
+import { nav, site, socials } from '../data/site';
+
+const sitemap = nav;
+const year = new Date().getFullYear();
+---
+
+<footer class="footer" id="contact">
+  <!-- Main footer content -->
+  <div class="footer__main">
+    <!-- CTA left -->
+    <div class="footer__cta">
+      <h2 class="heading-section footer__cta-heading" data-reveal="lines">LET'S BUILD<br />SOMETHING GREAT.</h2>
+      <p class="footer__cta-desc">
+        Currently available for senior engineering roles<br />
+        and technical consulting. Open to relocation.
+      </p>
+      <a href={`mailto:${site.email}`} class="footer__email">{site.email}</a>
+    </div>
+
+    <!-- Socials -->
+    <div class="footer__col">
+      <span class="label-nav footer__col-heading">Socials</span>
+      <ul class="footer__list">
+        {socials.map((s) => (
+          <li>
+            <a href={s.href} class="footer__list-item" target="_blank" rel="noopener noreferrer">
+              <img src="/icons/social-bullet.svg" alt="" width="8" height="8" class="footer__bullet" />
+              <span>{s.label}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    <!-- Sitemap -->
+    <div class="footer__col">
+      <span class="label-nav footer__col-heading">Sitemap</span>
+      <ul class="footer__list footer__list--sitemap">
+        {sitemap.map((s) => (
+          <li>
+            <a href={s.href} class="footer__sitemap-link">{s.label}</a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+
+  <!-- Copyright bar -->
+  <div class="footer__bottom">
+    <div class="footer__bottom-left">
+      <span class="footer__copy">© {year} {site.name}</span>
+      <span class="footer__copy footer__sep">•</span>
+      <span class="footer__copy">All Rights Reserved</span>
+    </div>
+    <div class="footer__bottom-right">
+      <img src="/icons/status-green.svg" alt="" width="6" height="6" />
+      <span class="footer__copy">SYSTEM OPERATIONAL</span>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer {
+    background-color: var(--color-navy);
+    border-top: 1px solid var(--color-navy);
+  }
+
+  .footer__main {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 80px;
+    padding: 80px 33px 80px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+    align-items: flex-start;
+  }
+
+  .footer__cta {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .footer__cta-heading {
+    color: var(--color-cream);
+    font-size: 36px;
+    line-height: 40px;
+  }
+
+  .footer__cta-desc {
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 24px;
+    color: var(--color-slate-300);
+  }
+
+  .footer__email {
+    display: inline-block;
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--color-salmon);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+
+  .footer__email:hover {
+    opacity: 0.8;
+  }
+
+  .footer__col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 180px;
+  }
+
+  .footer__col-heading {
+    color: var(--color-cream);
+  }
+
+  .footer__list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 15.5px;
+  }
+
+  .footer__list-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-slate-300);
+    text-decoration: none;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 400;
+    transition: color 0.15s;
+  }
+
+  .footer__list-item:hover {
+    color: var(--color-cream);
+  }
+
+  .footer__bullet {
+    flex-shrink: 0;
+    background-color: var(--color-slate-400);
+    width: 8px;
+    height: 8px;
+  }
+
+  .footer__list--sitemap {
+    gap: 15.5px;
+  }
+
+  .footer__sitemap-link {
+    color: var(--color-slate-300);
+    text-decoration: none;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 400;
+    transition: color 0.15s;
+  }
+
+  .footer__sitemap-link:hover {
+    color: var(--color-cream);
+  }
+
+  .footer__bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 33px;
+  }
+
+  .footer__bottom-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .footer__bottom-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .footer__copy {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+
+  .footer__sep {
+    opacity: 0.5;
+  }
+</style>

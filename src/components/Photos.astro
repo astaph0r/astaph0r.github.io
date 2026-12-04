@@ -1,0 +1,487 @@
+---
+/**
+ * Photos as a Super 8 strip. Scrolling pulls the strip sideways through a
+ * projector gate: the frame in the gate is lit, the rest fall into shadow,
+ * and the strip comes to rest on a whole frame.
+ * Reduced motion: a plain horizontally scrollable strip.
+ */
+import { Image } from 'astro:assets';
+import FrameLabel from './FrameLabel.astro';
+import MarginNote from './MarginNote.astro';
+import { notes } from '../data/site';
+import { hasStandIns, photoImage, photos, unsplashUrl, type Photo } from '../data/photos';
+import { stockFor } from '../scripts/film/model';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const isMono = (film: string) => /hp5|tri-?x|delta|fp4|pan|t-max|tmax|kentmere/i.test(film);
+
+// Undeveloped-frame tints, so placeholders still feel like a roll
+const colourTints = [
+  ['#d8b89a', '#8c6c58'],
+  ['#9db3ad', '#3d5452'],
+  ['#d3a593', '#5a4152'],
+  ['#c9b98f', '#6b6040'],
+];
+const monoTints = [
+  ['#cfccc6', '#4d4b47'],
+  ['#b9b6b0', '#2f2e2b'],
+];
+const tint = (photo: Photo, n: number) => {
+  const set = isMono(photo.film) ? monoTints : colourTints;
+  const [a, b] = set[n % set.length];
+  return `background-image: linear-gradient(160deg, ${a}, ${b});`;
+};
+---
+
+<section id="photos" class="scroll-mt-nav pt-section" data-photos>
+  <div class="container-site">
+    <div class="relative grid gap-6 md:grid-cols-12">
+      <FrameLabel n={5} class="md:col-span-4">Off the clock</FrameLabel>
+      <div class="md:col-span-8">
+        <h2 class="font-serif text-h2" data-reveal="lines">Through a <em>viewfinder</em></h2>
+        <p class="mt-6 max-w-xl text-lead text-ink-soft" data-reveal="fade">
+          When I&rsquo;m not shipping code I&rsquo;m usually shooting film. Slow, manual, no undo: the opposite of my day job.
+        </p>
+        {hasStandIns && (
+          <p class="label mt-4 text-ink-faint">Stock stand-ins from Unsplash until the scans are developed</p>
+        )}
+      </div>
+      <MarginNote text={notes.photos} arrow="down" tilt={-5} class="absolute -bottom-24 right-0 hidden lg:flex" />
+    </div>
+  </div>
+
+  <div class="reel" data-reel>
+    <!-- Projector light behind the gate -->
+    <div class="reel__lamp" aria-hidden="true"></div>
+
+    <div class="reel__weave" data-reel-weave>
+      <div class="reel__strip" data-reel-strip data-photo-grid>
+        <div class="reel__leader" aria-hidden="true">
+          <span class="label">Super 8 &#9656; Roll 01</span>
+          <span class="reel__punch"></span>
+          <span class="label">Start</span>
+        </div>
+
+        {photos.map((photo, i) => {
+          const n = i + 1;
+          const img = photoImage(photo);
+          return (
+            <figure class="s8" data-s8 data-frame={`${pad(n)}A`} data-film={photo.film}>
+              <span class="s8__perf" aria-hidden="true"></span>
+              <div class="s8__window photos__media">
+                <div class="s8__inner" data-s8-inner>
+                  {img ? (
+                    <Image
+                      src={img}
+                      alt={photo.alt}
+                      widths={[480, 800, 1200]}
+                      sizes="(min-width: 768px) 40vw, 80vw"
+                      class="film-img h-full w-full object-cover"
+                      data-stock={stockFor(photo.film)}
+                    />
+                  ) : photo.unsplash ? (
+                    <img
+                      src={unsplashUrl(photo.unsplash, 'landscape', 900)}
+                      srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
+                      sizes="(min-width: 768px) 40vw, 80vw"
+                      alt={photo.alt}
+                      loading="lazy"
+                      decoding="async"
+                      class="film-img h-full w-full object-cover"
+                      data-stock={stockFor(photo.film)}
+                    />
+                  ) : (
+                    <div class="s8__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
+                      <span class="label">Undeveloped</span>
+                    </div>
+                  )}
+                </div>
+                <span class="s8__shade" data-s8-shade aria-hidden="true"></span>
+              </div>
+              <figcaption class="s8__edge label">
+                <span><span class="s8__code">{pad(n)}A</span> &#9656; {photo.film}</span>
+                <span>{photo.place} {photo.year}</span>
+              </figcaption>
+            </figure>
+          );
+        })}
+
+        <div class="reel__leader reel__leader--tail" aria-hidden="true">
+          <span class="label">End of roll</span>
+          <span class="reel__punch"></span>
+          <span class="label">More scans coming</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- The gate: corner marks round the projected frame, and a frame counter -->
+    <div class="reel__gate" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <p class="reel__counter label" aria-hidden="true">
+      <span class="text-accent">&#9679;</span> Frame <span data-reel-count>01</span> / {pad(photos.length)}
+    </p>
+  </div>
+
+  <!-- Loupe: hover a frame on desktop to inspect it up close -->
+  <div class="loupe" data-loupe aria-hidden="true">
+    <div class="loupe__lens" data-loupe-lens></div>
+    <p class="label loupe__read" data-loupe-read></p>
+  </div>
+</section>
+
+<style>
+  /* Super 8 geometry: one perforation per frame on the top edge,
+     4:3 frames with rounded corners, edge printing along the bottom. */
+  .reel {
+    /* sized by height, but never so wide that a frame overflows a phone screen */
+    --strip-h: min(clamp(15rem, 56svh, 34rem), 82vw);
+    --fh: calc(var(--strip-h) * 0.68);
+    --fw: calc(var(--fh) * 4 / 3);
+    --gap: calc(var(--fw) * 0.09);
+    --cell: calc(var(--fw) + var(--gap));
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 100svh;
+    overflow-x: auto;
+    overflow-y: clip;
+  }
+  :global(html.motion) .reel {
+    overflow-x: clip;
+  }
+  .reel__lamp {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--fw) * 2.6);
+    height: calc(var(--strip-h) * 1.8);
+    transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, rgb(255 214 170 / 0.22), rgb(255 150 90 / 0.08) 55%, transparent);
+    pointer-events: none;
+  }
+  .reel__weave {
+    will-change: transform;
+  }
+  .reel__strip {
+    display: flex;
+    height: var(--strip-h);
+    width: max-content;
+    background-color: #070605;
+    border-block: 1px solid rgb(255 240 225 / 0.08);
+    box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.8);
+    will-change: transform;
+  }
+  .reel__leader {
+    position: relative;
+    flex: none;
+    width: max(0px, calc(50vw - var(--cell) / 2));
+    overflow: hidden;
+    white-space: nowrap;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: calc(var(--strip-h) * 0.08) 2rem;
+    color: rgb(255 214 150 / 0.55);
+    /* leader is clear base with a faint orange cast and a few scratches */
+    background:
+      repeating-linear-gradient(90deg, transparent 0 37px, rgb(255 255 255 / 0.03) 37px 38px),
+      linear-gradient(rgb(70 34 14 / 0.55), rgb(40 20 10 / 0.55));
+  }
+  .reel__leader--tail {
+    align-items: flex-start;
+  }
+  .reel__punch {
+    width: calc(var(--strip-h) * 0.12);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background-color: rgb(255 236 210 / 0.8);
+    box-shadow: 0 0 20px rgb(255 160 90 / 0.4);
+  }
+
+  .s8 {
+    position: relative;
+    flex: none;
+    width: var(--cell);
+    height: 100%;
+    margin: 0;
+    padding: calc(var(--strip-h) * 0.15) calc(var(--gap) / 2) 0;
+  }
+  /* Perforation at the frame line: light from the lamp shines through */
+  .s8__perf {
+    position: absolute;
+    top: calc(var(--strip-h) * 0.035);
+    left: 0;
+    width: calc(var(--fw) * 0.075);
+    height: calc(var(--strip-h) * 0.075);
+    transform: translateX(-50%);
+    border-radius: 3px;
+    background-color: rgb(255 238 214 / 0.82);
+    box-shadow: 0 0 12px rgb(255 170 100 / 0.35);
+  }
+  .s8__window {
+    position: relative;
+    width: var(--fw);
+    height: var(--fh);
+    border-radius: calc(var(--fw) * 0.045);
+    overflow: clip;
+    background-color: #1a1410;
+  }
+  .s8__inner {
+    position: absolute;
+    inset: 0 -8%;
+    will-change: transform;
+  }
+  .s8__shade {
+    position: absolute;
+    inset: 0;
+    background-color: #050403;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  .s8__edge {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: calc(var(--strip-h) * 0.035);
+    font-size: clamp(0.5625rem, 0.5rem + 0.2vw, 0.6875rem);
+    color: rgb(255 196 120 / 0.75);
+    white-space: nowrap;
+    text-shadow: none;
+  }
+  .s8__code {
+    color: var(--color-accent);
+  }
+  .s8__placeholder {
+    display: flex;
+    height: 100%;
+    align-items: flex-end;
+    padding: 0.75rem;
+    color: rgb(255 255 255 / 0.75);
+  }
+
+  .reel__gate {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--fw) + 1.5rem);
+    height: calc(var(--fh) + 1.5rem);
+    /* the frame window sits just above the strip's centre */
+    transform: translate(-50%, calc(-50% - var(--strip-h) * 0.01));
+    pointer-events: none;
+  }
+  .reel__gate span {
+    position: absolute;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 0 solid rgb(255 236 210 / 0.7);
+  }
+  .reel__gate span:nth-child(1) {
+    top: 0;
+    left: 0;
+    border-width: 1px 0 0 1px;
+  }
+  .reel__gate span:nth-child(2) {
+    top: 0;
+    right: 0;
+    border-width: 1px 1px 0 0;
+  }
+  .reel__gate span:nth-child(3) {
+    bottom: 0;
+    left: 0;
+    border-width: 0 0 1px 1px;
+  }
+  .reel__gate span:nth-child(4) {
+    bottom: 0;
+    right: 0;
+    border-width: 0 1px 1px 0;
+  }
+  .reel__counter {
+    position: absolute;
+    left: 50%;
+    bottom: max(1.5rem, calc(50svh - var(--strip-h) / 2 - 3rem));
+    transform: translateX(-50%);
+    color: var(--color-ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Without motion the strip just scrolls sideways; no gate needed */
+  :global(html:not(.motion)) .reel__gate,
+  :global(html:not(.motion)) .reel__counter {
+    display: none;
+  }
+  :global(html:not(.motion)) .s8__shade {
+    opacity: 0;
+  }
+
+  /* Frames are printed through the SVG film filters (FilmFilters.astro) */
+
+  .loupe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 65;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .loupe.is-on {
+    opacity: 1;
+  }
+  .loupe.is-on .loupe__lens {
+    transform: scale(1);
+  }
+  .loupe__lens {
+    width: 13rem;
+    height: 13rem;
+    margin: -6.5rem 0 0 -6.5rem;
+    border-radius: 50%;
+    border: 2px solid var(--color-ink);
+    background-color: var(--color-paper-deep);
+    background-repeat: no-repeat;
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--color-paper) 70%, transparent),
+      0 20px 50px -10px rgb(0 0 0 / 0.5);
+    position: relative;
+    overflow: hidden;
+    transform: scale(0.6);
+    transition: transform 0.35s var(--ease-expo);
+  }
+  /* Coarser grain inside the lens: at this size you start to see the dye clouds */
+  .loupe__lens::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: calc(0.22 * var(--grain, 1));
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .loupe__read {
+    position: absolute;
+    top: 7rem;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.2rem 0.45rem;
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+    .photos__media {
+      cursor: none;
+    }
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+  import { stockById, type StockId } from '../scripts/film/model';
+
+  onPage(({ motion, desktop }) => {
+    const section = document.querySelector<HTMLElement>('[data-photos]');
+    const reel = section?.querySelector<HTMLElement>('[data-reel]');
+    const strip = section?.querySelector<HTMLElement>('[data-reel-strip]');
+    const weave = section?.querySelector<HTMLElement>('[data-reel-weave]');
+    const count = section?.querySelector<HTMLElement>('[data-reel-count]');
+    if (!section || !reel || !strip || !weave) return;
+    const cleanups: Array<() => void> = [];
+
+    if (motion) {
+      const frames = gsap.utils.toArray<HTMLElement>('[data-s8]', strip);
+      const shades = frames.map((f) => gsap.quickSetter(f.querySelector('[data-s8-shade]')!, 'opacity'));
+      const drift = frames.map((f) => gsap.quickSetter(f.querySelector('[data-s8-inner]')!, 'xPercent'));
+      let active = -1;
+
+      // Light the frame in the gate, shade the rest, and drift each image
+      // against the direction of travel inside its window.
+      const project = () => {
+        const mid = innerWidth / 2;
+        let best = 0;
+        let bestD = Infinity;
+        frames.forEach((f, i) => {
+          const r = f.getBoundingClientRect();
+          const d = (r.left + r.width / 2 - mid) / r.width; // in frames from the gate
+          const ad = Math.abs(d);
+          shades[i](Math.min(0.62, ad * 0.55));
+          drift[i](gsap.utils.clamp(-6, 6, d * -4));
+          if (ad < bestD) {
+            bestD = ad;
+            best = i;
+          }
+        });
+        if (best !== active && count) {
+          active = best;
+          count.textContent = String(best + 1).padStart(2, '0');
+        }
+      };
+
+      const distance = () => strip.scrollWidth - innerWidth;
+      gsap.to(strip, {
+        x: () => -distance(),
+        ease: 'none',
+        onUpdate: project,
+        scrollTrigger: {
+          trigger: reel,
+          start: 'top top',
+          end: () => `+=${distance() * 1.1}`,
+          pin: true,
+          scrub: 0.8,
+          // Like a projector, come to rest on a whole frame, never between two
+          snap: { snapTo: 1 / Math.max(1, frames.length - 1), duration: { min: 0.2, max: 0.5 }, delay: 0.08, ease: 'power2.inOut' },
+          invalidateOnRefresh: true,
+          onRefresh: project,
+        },
+      });
+      project();
+
+    }
+
+    // Loupe (desktop, fine pointer only)
+    const loupe = section.querySelector<HTMLElement>('[data-loupe]');
+    const lens = loupe?.querySelector<HTMLElement>('[data-loupe-lens]');
+    const read = loupe?.querySelector<HTMLElement>('[data-loupe-read]');
+    if (desktop && loupe && lens && read && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      const ZOOM = 3;
+      const x = gsap.quickTo(loupe, 'x', { duration: 0.25, ease: 'power3.out' });
+      const y = gsap.quickTo(loupe, 'y', { duration: 0.25, ease: 'power3.out' });
+      let current: HTMLImageElement | null = null;
+
+      const onMove = (e: PointerEvent) => {
+        const img = (e.target as Element).closest('.photos__media')?.querySelector<HTMLImageElement>('img.film-img');
+        if (!img) {
+          loupe.classList.remove('is-on');
+          current = null;
+          return;
+        }
+        if (img !== current) {
+          current = img;
+          const fig = img.closest<HTMLElement>('figure');
+          lens.style.backgroundImage = `url("${img.currentSrc || img.src}")`;
+          lens.style.filter = getComputedStyle(img).filter;
+          const print = document.documentElement.dataset.print;
+          read.textContent = `${fig?.dataset.frame ?? ''} · ${ZOOM}× · ${print ? `printed on ${stockById[print as StockId]?.name}` : (fig?.dataset.film ?? '')}`;
+          loupe.classList.add('is-on');
+        }
+        const r = img.getBoundingClientRect();
+        const size = lens.offsetWidth;
+        lens.style.backgroundSize = `${r.width * ZOOM}px ${r.height * ZOOM}px`;
+        lens.style.backgroundPosition = `${-((e.clientX - r.left) * ZOOM - size / 2)}px ${-((e.clientY - r.top) * ZOOM - size / 2)}px`;
+        x(e.clientX);
+        y(e.clientY);
+      };
+      const onLeave = () => {
+        loupe.classList.remove('is-on');
+        current = null;
+      };
+      strip.addEventListener('pointermove', onMove);
+      strip.addEventListener('pointerleave', onLeave);
+      cleanups.push(() => {
+        strip.removeEventListener('pointermove', onMove);
+        strip.removeEventListener('pointerleave', onLeave);
+        loupe.classList.remove('is-on');
+      });
+    }
+
+    return () => cleanups.forEach((fn) => fn());
+  });
+</script>

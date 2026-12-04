@@ -1,0 +1,101 @@
+---
+import { nav, site } from '../data/site';
+---
+
+<header class="nav fixed inset-x-0 top-0 z-50" data-nav>
+  <div class="nav__bar">
+    <div class="container-site flex h-nav items-center justify-between gap-6">
+      <a href="/" class="font-serif text-2xl leading-none" aria-label={`${site.name}, home`}>{site.name}</a>
+
+      <nav aria-label="Primary" class="hidden items-center gap-8 md:flex">
+        {nav.map((link) => (
+          <a href={link.href} class="label link-line py-1" data-nav-link>{link.label}</a>
+        ))}
+      </nav>
+
+      <div class="flex items-center gap-6">
+        <button type="button" class="label link-line py-1" data-enlarger-open aria-label="Open the enlarger (print controls)" title="Print controls (E)">
+          <span aria-hidden="true" class="text-accent">&#9680;</span> Print
+        </button>
+        <p class="label hidden text-ink-soft sm:block">
+          {site.location} <span data-clock data-tz={site.timezone}>--:--</span>
+        </p>
+        <a href="/#contact" class="label link-line py-1 md:hidden" data-nav-link>Contact</a>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="nav__progress fixed inset-x-0 top-0 z-[60]" data-progress aria-hidden="true"></div>
+
+<style>
+  .nav__bar {
+    background-color: color-mix(in srgb, var(--color-paper) 82%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .nav__progress {
+    height: 2px;
+    background-color: var(--color-ink);
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+  }
+</style>
+
+<script>
+  import { gsap, onPage, ScrollTrigger, scrollTo } from '../scripts/motion/core';
+  import { ease } from '../scripts/motion/tokens';
+
+  onPage(({ motion }) => {
+    const header = document.querySelector<HTMLElement>('[data-nav]');
+    if (!header) return;
+    const cleanups: Array<() => void> = [];
+
+    // Live local time in the configured zone
+    const clock = header.querySelector<HTMLElement>('[data-clock]');
+    if (clock) {
+      const fmt = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: clock.dataset.tz || undefined,
+      });
+      const tick = () => (clock.textContent = fmt.format(new Date()));
+      tick();
+      const id = window.setInterval(tick, 15_000);
+      cleanups.push(() => clearInterval(id));
+    }
+
+    // Same-page anchor links go through Lenis when it is on
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="/#"]');
+      if (!a || location.pathname !== '/') return;
+      const target = document.querySelector<HTMLElement>(a.hash);
+      if (!target) return;
+      e.preventDefault();
+      scrollTo(target);
+      history.replaceState(null, '', a.hash);
+    };
+    document.addEventListener('click', onClick);
+    cleanups.push(() => document.removeEventListener('click', onClick));
+
+    // Reading progress line
+    gsap.to('[data-progress]', {
+      scaleX: 1,
+      ease: 'none',
+      scrollTrigger: { start: 0, end: 'max', scrub: true },
+    });
+
+    // Hide on scroll down, show on scroll up
+    if (motion) {
+      const hide = gsap.to(header, { yPercent: -100, duration: 0.5, ease: ease.out, paused: true });
+      ScrollTrigger.create({
+        start: 120,
+        end: 'max',
+        onUpdate: (self) => (self.direction === 1 ? hide.play() : hide.reverse()),
+        onLeaveBack: () => hide.reverse(),
+      });
+    }
+
+    return () => cleanups.forEach((fn) => fn());
+  });
+</script>

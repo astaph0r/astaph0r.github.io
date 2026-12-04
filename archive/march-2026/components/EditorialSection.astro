@@ -1,0 +1,62 @@
+---
+---
+
+<section class="editorial" id="writing">
+  <!-- Technical Writing -->
+  <div class="editorial__panel">
+    <span class="label-upper" style="color: var(--color-salmon);">Technical Writing</span>
+    <h3 class="heading-lg editorial__title">How we scaled to 1M users</h3>
+    <a href="#" class="editorial__link">
+      <span class="body-sm" style="color: var(--color-navy-50);">Read Article</span>
+      <img src="/icons/arrow-right-link.svg" alt="" width="9" height="9" style="opacity: 0.5;" />
+    </a>
+  </div>
+
+  <!-- Personal Interest -->
+  <div class="editorial__panel editorial__panel--bordered">
+    <span class="label-upper" style="color: var(--color-navy-50);">Personal Interest</span>
+    <h3 class="heading-lg editorial__title">Street Photography Gallery</h3>
+    <a href="#" class="editorial__link">
+      <span class="body-sm" style="color: var(--color-navy-50);">View Photos</span>
+      <img src="/icons/arrow-right-link.svg" alt="" width="9" height="9" style="opacity: 0.5;" />
+    </a>
+  </div>
+</section>
+
+<style>
+  .editorial {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--color-navy);
+    background-color: var(--color-cream);
+  }
+
+  .editorial__panel {
+    padding: 100px 48px 60px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .editorial__panel--bordered {
+    border-left: 1px solid var(--color-navy);
+  }
+
+  .editorial__title {
+    color: var(--color-navy);
+    font-size: 24px;
+  }
+
+  .editorial__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+
+  .editorial__link:hover {
+    opacity: 0.6;
+  }
+</style>

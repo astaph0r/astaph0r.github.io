@@ -1,0 +1,80 @@
+---
+import MarginNote from './MarginNote.astro';
+import { notes, site } from '../data/site';
+const year = new Date().getFullYear();
+---
+
+<section class="hero relative flex min-h-svh flex-col pt-nav" data-hero>
+  <div class="container-site relative flex flex-1 flex-col justify-end pb-10 md:pb-14">
+    <p class="label mb-8 flex justify-between text-ink-soft md:mb-12" data-reveal="fade" data-reveal-now>
+      <span>{site.role}</span>
+      <span>Portfolio &mdash; {year}</span>
+    </p>
+
+    <MarginNote text={notes.hero} arrow="left" tilt={-7} class="absolute right-[var(--spacing-gutter)] top-[46%] hidden lg:flex" />
+    <h1
+      class="hero__title font-serif text-display"
+      data-hero-title
+      data-reveal="lines"
+      data-reveal-now
+      data-reveal-delay="0.1"
+      set:html={site.headline}
+    />
+
+    <div
+      class="mt-10 grid gap-8 border-t border-rule pt-6 md:mt-16 md:grid-cols-12"
+      data-reveal="stagger"
+      data-reveal-now
+      data-reveal-delay="0.6"
+    >
+      <p class="text-lead text-ink-soft md:col-span-6 lg:col-span-5">{site.intro}</p>
+      <p class="label flex items-center gap-2 md:col-span-3 md:col-start-8 lg:col-start-9">
+        <span class="hero__dot" aria-hidden="true"></span>
+        {site.availability}
+      </p>
+      <p class="label hidden text-right text-ink-soft md:col-span-2 md:block lg:col-span-1">
+        Scroll <span aria-hidden="true">&darr;</span>
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .hero__title {
+    max-width: 14ch;
+    will-change: transform;
+  }
+  .hero__title :global(em) {
+    color: var(--color-ink-soft);
+  }
+  .hero__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background-color: var(--color-accent);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.25;
+    }
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // As the hero leaves, the headline drifts up and fades: the first "scroll-driven" cue.
+  onPage(({ motion }) => {
+    const hero = document.querySelector<HTMLElement>('[data-hero]');
+    const title = hero?.querySelector<HTMLElement>('[data-hero-title]');
+    if (!motion || !hero || !title) return;
+
+    gsap.to(title, {
+      yPercent: -18,
+      opacity: 0.15,
+      ease: 'none',
+      scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
+    });
+  });
+</script>

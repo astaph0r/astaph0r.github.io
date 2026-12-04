@@ -1,0 +1,91 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+import { site } from '../data/site';
+import Terminal from '../components/Terminal.astro';
+import FilmFilters from '../components/FilmFilters.astro';
+import FilmBackdrop from '../components/FilmBackdrop.astro';
+import FilmRail from '../components/FilmRail.astro';
+import Enlarger from '../components/Enlarger.astro';
+import Blueprint from '../components/Blueprint.astro';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = `${site.fullName} — ${site.role}`,
+  description = site.description,
+} = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="theme-color" content="#0b0908" />
+    <meta name="generator" content={Astro.generator} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!--
+      Hide [data-reveal] content before first paint, but only when the visitor
+      allows motion. If the motion bundle hasn't started within 2.5s, show
+      everything anyway so a failed script never leaves a blank page.
+    -->
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        // Room mode (darkroom / negative) and print settings from the enlarger, applied before paint
+        function applyMode() {
+          try {
+            var mode = localStorage.getItem('mode');
+            if (mode === 'darkroom' || mode === 'negative' || mode === 'paper') root.dataset.mode = mode;
+            var print = JSON.parse(localStorage.getItem('print') || 'null');
+            if (print) {
+              if (print.print && print.print !== 'as-shot') root.dataset.print = print.print;
+              if (typeof print.grain === 'number') root.style.setProperty('--grain', String(print.grain));
+              if (typeof print.halation === 'number') root.style.setProperty('--halation', String(print.halation));
+            }
+          } catch (e) {}
+        }
+        applyMode();
+        document.addEventListener('astro:after-swap', applyMode);
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          root.classList.add('motion');
+          setTimeout(function () {
+            if (!window.__motionReady) root.classList.remove('motion');
+          }, 2500);
+        }
+      })();
+    </script>
+
+    <ClientRouter fallback="swap" />
+  </head>
+  <body>
+    <FilmFilters />
+    <FilmBackdrop />
+    <FilmRail />
+    <slot />
+    <Terminal />
+    <Enlarger />
+    <Blueprint />
+    <div class="grain" aria-hidden="true"></div>
+
+    <script>
+      import '../scripts/motion/core';
+      import '../scripts/motion/reveal';
+    </script>
+  </body>
+</html>

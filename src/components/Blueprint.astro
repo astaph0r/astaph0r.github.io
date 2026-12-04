@@ -1,0 +1,170 @@
+---
+/**
+ * Blueprint mode: press G (or `grid` in the terminal) to see how the page is
+ * built: the 12-column grid, section outlines with their sizes, and a live
+ * HUD with scroll position, frame rate and the number of scroll triggers.
+ */
+---
+
+<div class="bp" data-blueprint-layer aria-hidden="true" hidden>
+  <div class="container-site bp__grid">
+    {Array.from({ length: 12 }, (_, i) => <span><i class="label">{i + 1}</i></span>)}
+  </div>
+  <p class="bp__hud label" data-bp-hud></p>
+</div>
+<div class="bp-tags" data-bp-tags aria-hidden="true" hidden></div>
+
+<style is:global>
+  :root[data-blueprint] main > section,
+  :root[data-blueprint] footer,
+  :root[data-blueprint] [data-photo-col],
+  :root[data-blueprint] [data-work-item] {
+    outline: 1px dashed color-mix(in srgb, var(--color-accent) 70%, transparent);
+    outline-offset: -1px;
+  }
+  .bp-tags {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    z-index: 75;
+    pointer-events: none;
+  }
+  .bp-tags > span {
+    position: absolute;
+    padding: 0.15rem 0.4rem;
+    background-color: var(--color-accent);
+    color: var(--color-paper);
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+</style>
+
+<style>
+  .bp {
+    position: fixed;
+    inset: 0;
+    z-index: 74;
+    pointer-events: none;
+  }
+  .bp[hidden] {
+    display: none;
+  }
+  .bp__grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1.5rem;
+    height: 100%;
+  }
+  .bp__grid span {
+    position: relative;
+    background-color: color-mix(in srgb, var(--color-accent) 6%, transparent);
+    border-inline: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  }
+  .bp__grid i {
+    position: absolute;
+    bottom: 0.5rem;
+    left: 0.35rem;
+    font-style: normal;
+    color: var(--color-accent);
+  }
+  .bp__hud {
+    position: absolute;
+    top: calc(var(--spacing-nav) + 0.75rem);
+    right: var(--spacing-gutter);
+    padding: 0.5rem 0.65rem;
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+    line-height: 1.6;
+  }
+</style>
+
+<script>
+  import { gsap, onPage, ScrollTrigger } from '../scripts/motion/core';
+  import { isTyping } from '../scripts/film/state';
+
+  onPage(() => {
+    const layer = document.querySelector<HTMLElement>('[data-blueprint-layer]');
+    const hud = layer?.querySelector<HTMLElement>('[data-bp-hud]');
+    const tags = document.querySelector<HTMLElement>('[data-bp-tags]');
+    if (!layer || !hud || !tags) return;
+    const root = document.documentElement;
+
+    let frames = 0;
+    let last = performance.now();
+    let fps = 0;
+
+    const describe = (el: Element) => {
+      const id = el.id ? `#${el.id}` : '';
+      const r = el.getBoundingClientRect();
+      return { text: `<${el.tagName.toLowerCase()}${id}> ${Math.round(r.width)}×${Math.round(r.height)}`, top: r.top + scrollY, left: r.left + scrollX };
+    };
+
+    const drawTags = () => {
+      tags.innerHTML = '';
+      document.querySelectorAll('main > section, body > footer, main ~ footer, #contact').forEach((el) => {
+        if (!el.getBoundingClientRect().height) return;
+        const { text, top, left } = describe(el);
+        const tag = document.createElement('span');
+        tag.textContent = text;
+        tag.style.top = `${top}px`;
+        tag.style.left = `${left}px`;
+        tags.append(tag);
+      });
+    };
+
+    const tick = () => {
+      frames++;
+      const now = performance.now();
+      if (now - last >= 500) {
+        fps = Math.round((frames * 1000) / (now - last));
+        frames = 0;
+        last = now;
+      }
+      const max = document.documentElement.scrollHeight - innerHeight;
+      hud.textContent = [
+        `scroll   ${Math.round(scrollY).toString().padStart(5)}px  ${Math.round((scrollY / Math.max(1, max)) * 100)}%`,
+        `fps      ${fps}`,
+        `viewport ${innerWidth}×${innerHeight}`,
+        `triggers ${ScrollTrigger.getAll().length}`,
+      ].join('\n');
+    };
+
+    const on = () => root.hasAttribute('data-blueprint');
+    const set = (state: boolean) => {
+      layer.hidden = !state;
+      tags.hidden = !state;
+      if (state) {
+        root.dataset.blueprint = '';
+        drawTags();
+        gsap.ticker.add(tick);
+      } else {
+        delete root.dataset.blueprint;
+        gsap.ticker.remove(tick);
+      }
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || document.querySelector('dialog[open]')) return;
+      if (e.key === 'g' || e.key === 'G') set(!on());
+    };
+    const onToggle = () => set(!on());
+    const onRefresh = () => on() && drawTags();
+
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('blueprint:toggle', onToggle);
+    ScrollTrigger.addEventListener('refresh', onRefresh);
+    // Survive View Transition navigations
+    if (on()) set(true);
+
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('blueprint:toggle', onToggle);
+      ScrollTrigger.removeEventListener('refresh', onRefresh);
+      gsap.ticker.remove(tick);
+    };
+  });
+</script>

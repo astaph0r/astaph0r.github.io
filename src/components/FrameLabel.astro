@@ -1,0 +1,16 @@
+---
+/**
+ * Section label styled like the edge print on a film strip: "05A ▸ PHOTOGRAPHY".
+ */
+interface Props {
+  n: number;
+  class?: string;
+}
+const { n, class: className } = Astro.props;
+---
+
+<p class:list={['label flex items-center gap-2 text-ink-soft', className]}>
+  <span class="text-accent">{String(n).padStart(2, '0')}A</span>
+  <span class="text-[0.6em] text-accent" aria-hidden="true">&#9654;</span>
+  <span><slot /></span>
+</p>

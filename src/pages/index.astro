@@ -1,0 +1,26 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import About from '../components/About.astro';
+import Work from '../components/Work.astro';
+import Experience from '../components/Experience.astro';
+import Capabilities from '../components/Capabilities.astro';
+import Photos from '../components/Photos.astro';
+import Now from '../components/Now.astro';
+import Contact from '../components/Contact.astro';
+---
+
+<BaseLayout>
+  <Nav />
+  <main id="top">
+    <Hero />
+    <About />
+    <Work />
+    <Experience />
+    <Capabilities />
+    <Photos />
+    <Now />
+  </main>
+  <Contact />
+</BaseLayout>

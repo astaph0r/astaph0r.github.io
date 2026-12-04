@@ -1,0 +1,84 @@
+---
+/**
+ * A handwritten aside in red pen, with an optional hand-drawn arrow.
+ * Position it from the parent with `class` (e.g. "absolute right-0 top-10").
+ * Notes are decorative asides, so they are hidden from screen readers only when
+ * `decorative` is set; by default they are read as a short note.
+ */
+interface Props {
+  text: string;
+  arrow?: 'left' | 'right' | 'down' | 'up' | 'none';
+  tilt?: number; // degrees
+  class?: string;
+}
+const { text, arrow = 'none', tilt = -4, class: className } = Astro.props;
+
+// Loose, hand-drawn looking strokes in a 80x60 box
+const paths: Record<string, string> = {
+  left: 'M76 10 C 52 6, 30 18, 8 40 M8 40 L 20 38 M8 40 L 10 28',
+  right: 'M4 10 C 28 6, 50 18, 72 40 M72 40 L 60 38 M72 40 L 70 28',
+  down: 'M30 4 C 20 20, 44 34, 34 56 M34 56 L 26 46 M34 56 L 42 47',
+  up: 'M34 56 C 44 40, 20 26, 30 4 M30 4 L 22 14 M30 4 L 38 13',
+};
+const flexDir = arrow === 'left' || arrow === 'up' ? 'flex-row-reverse' : 'flex-row';
+const isVertical = arrow === 'up' || arrow === 'down';
+---
+
+<aside
+  class:list={['note pointer-events-none flex items-start gap-1 text-accent', isVertical ? 'flex-col' : flexDir, className]}
+  style={`--tilt:${tilt}deg`}
+  data-note
+>
+  <span class="note__text font-hand">{text}</span>
+  {arrow !== 'none' && (
+    <svg class="note__arrow" viewBox="0 0 80 60" width="64" height="48" aria-hidden="true">
+      <path d={paths[arrow]} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" data-note-arrow />
+    </svg>
+  )}
+</aside>
+
+<style>
+  .note {
+    transform: rotate(var(--tilt));
+    transform-origin: 0 0;
+  }
+  .note__text {
+    font-size: clamp(1.3rem, 1.1rem + 0.6vw, 1.75rem);
+    line-height: 1;
+    white-space: pre-line;
+    font-weight: 500;
+  }
+  /* On the projector the notes are chinagraph pencil on the film: warm white */
+  :global(:root:not([data-mode])) .note {
+    color: #ffe6bd;
+    text-shadow: 0 0 0.5em rgb(0 0 0 / 0.5);
+  }
+  .note__arrow {
+    flex-shrink: 0;
+    margin-top: 0.4rem;
+  }
+</style>
+
+<script>
+  import { gsap, onPage } from '../scripts/motion/core';
+
+  // Notes are "written" as they enter: text fades in with a small wobble,
+  // then the arrow draws itself.
+  onPage(({ motion }) => {
+    if (!motion) return;
+    gsap.utils.toArray<HTMLElement>('[data-note]').forEach((note) => {
+      const path = note.querySelector<SVGPathElement>('[data-note-arrow]');
+      const tl = gsap.timeline({ scrollTrigger: { trigger: note, start: 'top 85%', once: true } });
+      tl.from(note.querySelector('.note__text'), { autoAlpha: 0, y: 8, rotate: -3, duration: 0.6, ease: 'back.out(2)' });
+      if (path) {
+        const len = path.getTotalLength();
+        tl.fromTo(
+          path,
+          { strokeDasharray: len, strokeDashoffset: len },
+          { strokeDashoffset: 0, duration: 0.7, ease: 'power2.inOut' },
+          '-=0.2',
+        );
+      }
+    });
+  });
+</script>

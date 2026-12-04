@@ -1,0 +1,65 @@
+---
+/**
+ * One SVG filter per film stock. Each is the film pipeline in miniature:
+ *   print curve (exposure + enlarger filters) -> stock colour -> halation
+ * Rendered with neutral settings at build time; the enlarger rewrites the
+ * curve tables live. Images opt in with class "film-img" + data-stock.
+ */
+import {
+  channelGains,
+  colourMatrix,
+  curveTable,
+  defaultSettings,
+  halationMatrix,
+  stocks,
+} from '../scripts/film/model';
+
+const gains = channelGains(defaultSettings);
+
+// Frames print on their own stock; the enlarger can re-print them all on one.
+const css = stocks
+  .map(
+    (s) =>
+      `.film-img[data-stock="${s.id}"], :root[data-print="${s.id}"] .film-img { filter: url(#film-${s.id}); }`,
+  )
+  .join('\n');
+---
+
+<svg class="film-filters" aria-hidden="true" focusable="false">
+  <defs>
+    {stocks.map((s) => (
+      <filter id={`film-${s.id}`} color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%">
+        <feComponentTransfer data-curve in="SourceGraphic" result="curve">
+          <feFuncR type="table" tableValues={curveTable(s, gains[0])} />
+          <feFuncG type="table" tableValues={curveTable(s, gains[1])} />
+          <feFuncB type="table" tableValues={curveTable(s, gains[2])} />
+        </feComponentTransfer>
+        <feColorMatrix type="matrix" values={colourMatrix(s)} in="curve" result="graded" />
+        <feColorMatrix type="matrix" values={halationMatrix} in="graded" result="hi" />
+        <feGaussianBlur stdDeviation="9" in="hi" result="glow" />
+        <feComponentTransfer data-halo-strength in="glow" result="halo">
+          <feFuncA type="linear" slope={s.halation * 1.4} />
+        </feComponentTransfer>
+        <feBlend mode="screen" in="graded" in2="halo" />
+      </filter>
+    ))}
+    <!-- C-41 negative: inverted, under the orange mask -->
+    <filter id="film-negative" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="-0.86 0 0 0 0.9  0 -0.6 0 0 0.6  0 0 -0.34 0 0.36  0 0 0 1 0" />
+    </filter>
+  </defs>
+</svg>
+
+<style is:global set:html={css}></style>
+
+<style is:global>
+  .film-filters {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+  :root[data-mode="negative"] .film-img {
+    filter: url(#film-negative) !important;
+  }
+</style>

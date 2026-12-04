@@ -1,0 +1,53 @@
+---
+interface Props {
+  icon: string;
+  iconAlt: string;
+  title: string;
+  subtitle: string;
+}
+const { icon, iconAlt, title, subtitle } = Astro.props;
+---
+
+<div class="tech-card">
+  <div class="tech-card__icon-wrap">
+    <img src={icon} alt={iconAlt} width="18" height="18" style="filter: none;" class="tech-card__icon" />
+  </div>
+  <span class="heading-sm tech-card__title">{title}</span>
+  <span class="body-xs tech-card__subtitle">{subtitle}</span>
+</div>
+
+<style>
+  .tech-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px;
+    background-color: var(--color-cream);
+    border: 1px solid var(--color-navy-20);
+    box-shadow: 0px 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .tech-card__icon-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 24px;
+    height: 24px;
+    background-color: var(--color-salmon);
+    padding: 3px;
+  }
+
+  .tech-card__icon {
+    display: block;
+  }
+
+  .tech-card__title {
+    color: var(--color-navy);
+    margin-top: 8px;
+  }
+
+  .tech-card__subtitle {
+    color: var(--color-navy-60);
+    line-height: 16px;
+  }
+</style>
