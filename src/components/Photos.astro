@@ -1,9 +1,13 @@
 ---
 /**
- * Photos as a film-advance strip: negative sleeves on a light table.
- * The centre frame is flat and sharp; frames leaving it curl with halation
- * and a warm light-leak fringe. The strip rests, then ratchets one frame.
- * Reduced motion: a static contact sheet.
+ * Photos as a real 35mm strip over a faded sepia collage.
+ * Everything on the film is sized in `--mm` (35mm film: image 36x24mm, frame
+ * pitch 38mm, perf pitch 4.75mm, 8 perfs per frame). The strip is cut into
+ * pieces of three frames. The focused frame is the developed positive; the
+ * rest show as orange-mask negatives. Each frame has a [data-develop] box
+ * holding both layers, which is where the WebGL development shader mounts.
+ * The strip rests, then ratchets one frame. Reduced motion: pieces wrap as
+ * rows, every frame a positive.
  */
 import { Image } from 'astro:assets';
 import FrameLabel from './FrameLabel.astro';
@@ -31,8 +35,72 @@ const tint = (photo: Photo, n: number) => {
   const [a, b] = set[n % set.length];
   return `background-image: linear-gradient(160deg, ${a}, ${b});`;
 };
----
 
+// Deterministic pseudo-random (mulberry32), so every build lays out the same
+const rng = (seed: number) => {
+  let a = (seed * 2654435761 + 1013904223) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+// Edge print: maker + stock, as stamped along the film
+const stockLabel = (film: string) => {
+  const f = film.toUpperCase().replace('+', ' PLUS');
+  if (/CINESTILL|ILFORD|KODAK/.test(f)) return f;
+  if (/HP5|DELTA|FP4/.test(f)) return `ILFORD ${f}`;
+  return `KODAK ${f}`;
+};
+
+// DX-style barcode: a run of bars in two widths (mm), seeded by frame index
+const barcode = (i: number) => {
+  const r = rng(i * 977 + 13);
+  let x = 0;
+  const rects: string[] = [];
+  for (let k = 0; k < 11; k++) {
+    const w = r() < 0.5 ? 0.26 : 0.6;
+    rects.push(`<rect x="${x.toFixed(2)}" width="${w}" height="1.3"/>`);
+    x += w + 0.34;
+  }
+  return { w: +(x - 0.34).toFixed(2), svg: rects.join('') };
+};
+
+// Cut the roll into pieces of three frames, each laid down a little off true
+const PIECE = 3;
+const pieces = Array.from({ length: Math.ceil(photos.length / PIECE) }, (_, p) => {
+  const r = rng(p * 131 + 7);
+  const sign = (v: number) => (v < 0.5 ? -1 : 1);
+  return {
+    start: p * PIECE,
+    dy: +((0.6 + r() * 0.6) * sign(r())).toFixed(2), // mm
+    rot: +((0.1 + r() * 0.2) * sign(r())).toFixed(2), // deg
+  };
+});
+
+// Faded sepia collage: two depth layers of small prints, scattered and overlapping
+const layerSpec = [
+  { depth: 'far', count: 9, shift: 0, wMin: 22, wMax: 34, yBand: [4, 62] },
+  { depth: 'near', count: 8, shift: 4, wMin: 15, wMax: 26, yBand: [0, 70] },
+] as const;
+const collage = layerSpec.map((spec, li) => {
+  const r = rng(li * 53 + 101);
+  const prints = Array.from({ length: spec.count }, (_, k) => {
+    const idx = (k * 2 + spec.shift) % photos.length;
+    return {
+      idx,
+      x: +(((k + 0.5) / spec.count) * 86 + (r() - 0.5) * 6).toFixed(1),
+      y: +(spec.yBand[0] + ((k % 2 ? 0.55 : 0.05) + r() * 0.4) * (spec.yBand[1] - spec.yBand[0])).toFixed(1),
+      w: +(spec.wMin + r() * (spec.wMax - spec.wMin)).toFixed(1),
+      rot: +((r() - 0.5) * 6).toFixed(1),
+    };
+  });
+  return { depth: spec.depth, prints };
+});
+---
 <section id="photos" class="scroll-mt-nav pt-section" data-photos>
   <div class="container-site">
     <div class="relative grid gap-6 md:grid-cols-12">
@@ -50,224 +118,483 @@ const tint = (photo: Photo, n: number) => {
     </div>
   </div>
 
-  <!-- Film advance: a strip of negative sleeves. Desktop pins and ratchets one
-       frame at a time; mobile is a scroll-snap strip; reduced motion is a contact sheet. -->
+  <!-- A cut 35mm strip over a faded collage. Desktop pins and ratchets one frame
+       at a time; mobile is a scroll-snap strip; reduced motion wraps the pieces as rows. -->
   <div class="strip" data-strip>
+    <div class="collage" aria-hidden="true" data-collage>
+      {collage.map((layer) => (
+        <div class={`collage__layer collage__layer--${layer.depth}`} data-collage-layer={layer.depth}>
+          {layer.prints.map((pr) => {
+            const ph = photos[pr.idx];
+            const img = photoImage(ph);
+            const alt = '';
+            return (
+              <span class="print" style={`--x:${pr.x}%;--y:${pr.y}%;--w:${pr.w};--r:${pr.rot}deg;--ar:${ph.orientation === 'portrait' ? '2 / 3' : '3 / 2'}`}>
+                {img ? (
+                  <Image src={img} alt={alt} widths={[240, 420]} sizes="30vw" class="print__img" draggable="false" />
+                ) : ph.unsplash ? (
+                  <img
+                    src={unsplashUrl(ph.unsplash, ph.orientation, 420)}
+                    srcset={[240, 420].map((w) => `${unsplashUrl(ph.unsplash!, ph.orientation, w)} ${w}w`).join(', ')}
+                    sizes="30vw"
+                    alt={alt}
+                    loading="lazy"
+                    decoding="async"
+                    class="print__img"
+                    draggable="false"
+                  />
+                ) : (
+                  <span class="print__img print__img--blank" style={tint(ph, pr.idx)}></span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+
     <div class="strip__viewport" data-strip-viewport role="region" aria-label="Photo strip, use left and right arrow keys to step through frames" aria-roledescription="carousel">
       <div class="strip__track" data-strip-track>
-        {photos.map((photo, i) => {
-          const n = i + 1;
-          const img = photoImage(photo);
-          return (
-            <figure class="frame" data-frame-item data-frame={`${pad(n)}A`} data-film={photo.film}>
-              <div class="frame__card">
-                <div class="frame__window">
-                  {img ? (
-                    <Image
-                      src={img}
-                      alt={photo.alt}
-                      widths={[480, 800, 1200]}
-                      sizes="(min-width: 768px) 46vw, 74vw"
-                      class="film-img h-full w-full object-cover"
-                      data-stock={stockFor(photo.film)}
-                      draggable="false"
+        {pieces.map((piece) => (
+          <div class="piece" style={`--dy:${piece.dy};--rot:${piece.rot}deg`} data-piece>
+            {photos.slice(piece.start, piece.start + PIECE).map((photo, k) => {
+              const i = piece.start + k;
+              const n = i + 1;
+              const img = photoImage(photo);
+              const bc = barcode(i);
+              const label = stockLabel(photo.film);
+              return (
+                <figure
+                  class:list={['frame', { 'is-developed': i === 0 }]}
+                  data-frame-item
+                  data-frame={`${pad(n)}A`}
+                  data-film={photo.film}
+                  data-sleeve={`${pad(n)}A \u25B8 ${photo.film} \u00B7 ${photo.place} ${photo.year}`}
+                >
+                  <!-- Edge print, top: frame number, DX barcode, half-frame number -->
+                  <div class="edge edge--top" aria-hidden="true">
+                    <span class="edge__num edge__num--a">{n}</span>
+                    <svg
+                      class="edge__bars"
+                      viewBox={`0 0 ${bc.w} 1.3`}
+                      style={`width:calc(${bc.w} * var(--mm));height:calc(1.3 * var(--mm))`}
+                      fill="currentColor"
+                      set:html={bc.svg}
                     />
-                  ) : photo.unsplash ? (
-                    <img
-                      src={unsplashUrl(photo.unsplash, 'landscape', 900)}
-                      srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
-                      sizes="(min-width: 768px) 46vw, 74vw"
-                      alt={photo.alt}
-                      loading="lazy"
-                      decoding="async"
-                      class="film-img h-full w-full object-cover"
-                      data-stock={stockFor(photo.film)}
-                      draggable="false"
-                    />
-                  ) : (
-                    <div class="frame__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
-                      <span class="label">Undeveloped</span>
-                    </div>
-                  )}
-                </div>
-                <!-- Curl effects: both stay at opacity 0 until JS curls the frame -->
-                <span class="frame__shade" aria-hidden="true"></span>
-                <span class="frame__leak" aria-hidden="true"></span>
-              </div>
-              <figcaption class="frame__edge label">
-                <span><span class="frame__code">{pad(n)}A</span> &#9656; {photo.film}</span>
-                <span>{photo.place} {photo.year}</span>
-              </figcaption>
-            </figure>
-          );
-        })}
+                    <span class="edge__num edge__num--b">&#9656;{n}A</span>
+                  </div>
+                  <!-- Edge print, bottom: stock name, repeated -->
+                  <div class="edge edge--bottom" aria-hidden="true">
+                    <span>{label}</span>
+                    <span>&#9656; {label}</span>
+                  </div>
+
+                  <!-- Step 2 mounts the development canvas in [data-develop];
+                       both layers live here and .is-developed on the frame picks one. -->
+                  <div class="frame__develop" data-develop>
+                    {(['neg', 'pos'] as const).map((kind) => {
+                      const alt = kind === 'pos' ? photo.alt : '';
+                      return (
+                        <div class={`dev dev--${kind}`} aria-hidden={kind === 'neg' ? 'true' : undefined}>
+                          <div class={kind === 'neg' ? 'dev__inv' : 'dev__same'}>
+                            {img ? (
+                              <Image
+                                src={img}
+                                alt={alt}
+                                widths={[480, 800, 1200]}
+                                sizes="(min-width: 768px) 38vw, 70vw"
+                                class="film-img dev__img"
+                                data-stock={stockFor(photo.film)}
+                                draggable="false"
+                              />
+                            ) : photo.unsplash ? (
+                              <img
+                                src={unsplashUrl(photo.unsplash, 'landscape', 900)}
+                                srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
+                                sizes="(min-width: 768px) 38vw, 70vw"
+                                alt={alt}
+                                loading="lazy"
+                                decoding="async"
+                                class="film-img dev__img"
+                                data-stock={stockFor(photo.film)}
+                                draggable="false"
+                              />
+                            ) : (
+                              <div class="frame__placeholder dev__img" style={tint(photo, n)} role={kind === 'pos' ? 'img' : undefined} aria-label={kind === 'pos' ? `Frame ${n}, photo to come` : undefined}>
+                                <span class="label">Undeveloped</span>
+                              </div>
+                            )}
+                          </div>
+                          {kind === 'neg' && <span class="dev__mask"></span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <figcaption class="frame__caption label">
+                    <span class="frame__code">{pad(n)}A</span> &#9656; {photo.film} &middot; {photo.place} {photo.year}
+                  </figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
-    <p class="strip__counter label" aria-hidden="true">
-      <span data-strip-count>01</span> / {pad(photos.length)}
-    </p>
+
+    <div class="strip__meta" aria-hidden="true">
+      <p class="strip__sleeve label" data-strip-sleeve>
+        {`${pad(1)}A \u25B8 ${photos[0].film} \u00B7 ${photos[0].place} ${photos[0].year}`}
+      </p>
+      <p class="strip__counter label"><span data-strip-count>01</span> / {pad(photos.length)}</p>
+    </div>
   </div>
 </section>
 
 <style>
-  /* Default (no motion): a contact sheet, every frame flat and visible. */
+  /* The film is literal colours in every theme: a black base, cream perfs, amber print. */
   .strip {
-    --padx: 0.6rem;
-    --pady: 1.15rem;
+    --amber: #e9a23b;
+    --base: #0e0c0b;
+    /* default (reduced motion): pieces wrap as rows, sized to the container */
+    --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 40));
+    position: relative;
+    isolation: isolate;
     margin-top: 3rem;
-    padding-inline: var(--spacing-gutter);
+    padding: 3rem var(--spacing-gutter);
     max-width: var(--container-site);
     margin-inline: auto;
+    overflow-x: clip;
+  }
+  @media (min-width: 768px) {
+    .strip {
+      --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 118));
+    }
+  }
+  .strip__viewport {
+    position: relative;
+    z-index: 1;
   }
   .strip__track {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-    gap: 2.5rem 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(3 * var(--mm)) calc(1.5 * var(--mm));
   }
-  .strip__counter {
+  .strip__meta {
     display: none;
   }
+
+  /* ---- Cut pieces ---- */
+  .piece {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    flex: none;
+    max-width: 100%;
+    gap: calc(1.5 * var(--mm));
+    transform: translateY(calc(var(--dy) * var(--mm))) rotate(var(--rot));
+    filter: drop-shadow(0 calc(0.4 * var(--mm)) calc(0.9 * var(--mm)) rgb(30 18 8 / 0.35));
+  }
+  @media (min-width: 768px) {
+    .piece {
+      flex-wrap: nowrap;
+      gap: 0; /* frames butt up inside a piece */
+    }
+  }
+
   .frame {
+    position: relative;
+    flex: none;
     margin: 0;
+    width: calc(38 * var(--mm));
+    height: calc(35 * var(--mm));
+    background: linear-gradient(180deg, #141110, var(--base) 18%, var(--base) 82%, #141110);
     user-select: none;
     -webkit-user-select: none;
   }
-
-  /* One negative sleeve: dark film base, two rows of small perforations,
-     a paper-coloured hole so they read on any theme. */
-  .frame__card {
-    position: relative;
-    padding: var(--pady) var(--padx);
-    background-color: color-mix(in srgb, var(--color-ink) 90%, transparent);
-    border-radius: 2px;
-  }
-  .frame__card::before,
-  .frame__card::after {
+  /* Two rows of 35mm perfs: 4.75mm pitch, 2.8 x 2.0mm, 0.5mm radius, 8 per frame */
+  .frame::before,
+  .frame::after {
     content: '';
     position: absolute;
     left: 0;
     right: 0;
-    height: 0.38rem;
-    background: repeating-linear-gradient(90deg, var(--color-paper) 0 0.5rem, transparent 0.5rem 1.6rem) 0.7rem 0 / 100% 100% no-repeat;
-    opacity: 0.85;
+    height: calc(2 * var(--mm));
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4.75 2'%3E%3Crect x='0.975' width='2.8' height='2' rx='0.5' fill='%23ebe6dc'/%3E%3C/svg%3E") 0 0 / calc(4.75 * var(--mm)) calc(2 * var(--mm)) repeat-x;
+    opacity: 0.93;
   }
-  .frame__card::before {
-    top: 0.38rem;
+  .frame::before {
+    top: calc(1.2 * var(--mm));
   }
-  .frame__card::after {
-    bottom: 0.38rem;
+  .frame::after {
+    bottom: calc(1.2 * var(--mm));
   }
-  .frame__window {
-    aspect-ratio: 3 / 2;
-    overflow: clip;
-    background-color: var(--color-paper-deep);
+
+  /* Edge print, amber and a touch soft */
+  .edge {
+    position: absolute;
+    left: calc(1.2 * var(--mm));
+    right: calc(1.2 * var(--mm));
+    height: calc(2.1 * var(--mm));
+    display: flex;
+    align-items: center;
+    color: var(--amber);
+    font-family: var(--font-mono);
+    font-size: calc(1.1 * var(--mm));
+    line-height: 1;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    opacity: 0.88;
+    text-shadow: 0 0 calc(0.3 * var(--mm)) rgb(233 162 59 / 0.55);
+    filter: blur(0.25px);
+    pointer-events: none;
+  }
+  .edge--top {
+    top: calc(3.4 * var(--mm));
+  }
+  .edge--bottom {
+    top: calc(29.5 * var(--mm));
+    justify-content: space-between;
+  }
+  .edge__bars {
+    position: absolute;
+    left: calc(7.4 * var(--mm));
+    filter: drop-shadow(0 0 calc(0.25 * var(--mm)) rgb(233 162 59 / 0.5));
+  }
+  .edge__num--b {
+    position: absolute;
+    left: calc(18.4 * var(--mm));
+  }
+
+  /* The image window: 36 x 24mm, 5.5mm from the top edge */
+  .frame__develop {
+    position: absolute;
+    left: calc(1 * var(--mm));
+    top: calc(5.5 * var(--mm));
+    width: calc(36 * var(--mm));
+    height: calc(24 * var(--mm));
+    overflow: hidden;
+    border-radius: calc(0.25 * var(--mm));
+    background: #1b1512;
+  }
+  .dev {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+  }
+  .dev__inv,
+  .dev__same {
+    position: absolute;
+    inset: 0;
+  }
+  .dev__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* C-41 negative: inverted image under the orange base (multiply) */
+  .dev__inv {
+    filter: invert(1) brightness(1.25) contrast(0.82);
+  }
+  .dev__mask {
+    position: absolute;
+    inset: 0;
+    background: rgb(220 140 105);
+    mix-blend-mode: multiply;
+    pointer-events: none;
   }
   .frame__placeholder {
     display: flex;
-    height: 100%;
     align-items: flex-end;
     padding: 0.75rem;
     color: rgb(255 255 255 / 0.8);
   }
-  /* Brightness dips on curl without touching the SVG film filter on the image */
-  .frame__shade,
-  .frame__leak {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
+  /* Developed: the positive layer fades in over the negative */
+  .dev--pos {
+    opacity: 1;
+    transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  :global(html.motion) .dev--pos {
     opacity: 0;
   }
-  .frame__shade {
-    background-color: var(--color-ink);
-    opacity: calc(var(--c, 0) * 0.2);
+  :global(html.motion) .frame.is-developed .dev--pos {
+    opacity: 1;
   }
-  /* Light leak: warm fringe at the outer edge, only as strong as the curl.
-     --s is +1 for frames right of centre, -1 for left (flips the gradient). */
-  .frame__leak {
-    background: linear-gradient(90deg, transparent 52%, rgb(255 150 70 / 0.45) 80%, rgb(255 90 40 / 0.9));
-    mix-blend-mode: screen;
-    transform: scaleX(var(--s, 1));
-    opacity: calc(var(--c, 0) * 0.85);
+  /* Negative mode inverts every .film-img page-wide; the film keeps its own stocks */
+  :global(:root[data-mode='negative']) .strip .film-img[data-stock='portra400'] { filter: url(#film-portra400) !important; }
+  :global(:root[data-mode='negative']) .strip .film-img[data-stock='gold200'] { filter: url(#film-gold200) !important; }
+  :global(:root[data-mode='negative']) .strip .film-img[data-stock='ektar100'] { filter: url(#film-ektar100) !important; }
+  :global(:root[data-mode='negative']) .strip .film-img[data-stock='trix400'] { filter: url(#film-trix400) !important; }
+  :global(:root[data-mode='negative']) .strip .film-img[data-stock='cinestill800t'] { filter: url(#film-cinestill800t) !important; }
+  /* The negative layer is only ever seen while motion is on */
+  :global(html:not(.motion)) .dev--neg {
+    display: none;
   }
-  .frame__edge {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-top: 0.6rem;
+
+  /* Per-frame caption: for screen readers; visible under each frame without motion */
+  .frame__caption {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    left: calc(1 * var(--mm));
+    width: calc(36 * var(--mm));
     color: var(--color-ink-soft);
-    font-size: clamp(0.5625rem, 0.5rem + 0.2vw, 0.6875rem);
+    font-size: 0.625rem;
+    line-height: 1.3;
+  }
+  :global(html.motion) .frame__caption {
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     white-space: nowrap;
   }
   .frame__code {
     color: var(--color-accent);
   }
+  :global(html:not(.motion)) .piece {
+    margin-bottom: 1.6rem;
+  }
 
-  /* ---- Motion: one strip, sized by the card ---- */
+  /* ---- Collage: faded sepia prints behind the film ---- */
+  .collage {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: clip;
+    pointer-events: none;
+  }
+  .collage__layer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: calc(100% + var(--drift, 0px));
+    will-change: transform;
+  }
+  .collage__layer--far {
+    opacity: 0.36;
+  }
+  .collage__layer--near {
+    opacity: 0.48;
+  }
+  .print {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: calc(var(--w) * 1vw);
+    max-width: 440px;
+    aspect-ratio: var(--ar);
+    padding: calc(var(--w) * 0.025vw + 2px);
+    background: rgb(252 247 236 / 0.6);
+    transform: rotate(var(--r));
+    box-shadow: 0 2px 10px rgb(60 40 20 / 0.12);
+  }
+  .print__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: grayscale(1) sepia(0.55) contrast(0.85) brightness(1.04);
+  }
+
+  /* ---- Motion: one strip, sized by the frame ---- */
   :global(html.motion) .strip {
-    --fw: min(74vw, 22rem);
-    --cw: calc(var(--fw) + var(--padx) * 2);
-    --gap: 1rem;
-    padding-inline: 0;
+    --mm: 1.9vw; /* a frame is 72vw on a phone */
+    padding: 0;
     max-width: none;
   }
   :global(html.motion) .strip__viewport {
-    /* scroll-snap strip on small screens; contained so the page never overflows */
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
-    padding-block: 3rem 1.5rem;
+    padding-block: calc(4 * var(--mm)) calc(3 * var(--mm));
     overscroll-behavior-x: contain;
   }
   :global(html.motion) .strip__viewport::-webkit-scrollbar {
     display: none;
   }
   :global(html.motion) .strip__track {
-    display: flex;
-    gap: var(--gap);
+    flex-wrap: nowrap;
+    gap: calc(1.5 * var(--mm));
     width: max-content;
     position: relative;
-    padding-inline: calc(50% - var(--cw) / 2);
+    padding-inline: calc(50% - 19 * var(--mm));
+  }
+  :global(html.motion) .piece {
+    flex-wrap: nowrap;
+    gap: 0;
   }
   :global(html.motion) .frame {
-    flex: none;
-    width: var(--cw);
     scroll-snap-align: center;
-    /* keeps the hinged-edge transform smooth */
-    backface-visibility: hidden;
   }
-  /* Glow is part of the curl: halation round the lifted edge */
-  :global(html.motion) .frame__card {
-    box-shadow: calc(var(--s, 1) * 16px * var(--c, 0)) 0 calc(44px * var(--c, 0)) rgb(255 120 50 / calc(var(--c, 0) * 0.32));
-  }
-  :global(html.motion) .strip__counter {
-    display: block;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
+  :global(html.motion) .strip__meta {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.5rem;
+    padding: 0 var(--spacing-gutter) 2.5rem;
+    margin-top: calc(1.5 * var(--mm));
     color: var(--color-ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  :global(html.motion) .strip__meta p {
+    margin: 0;
+  }
+  /* Mobile collage: fewer prints, still, quieter */
+  :global(html.motion) .collage__layer {
+    width: 100%;
+  }
+  :global(html.motion) .collage .print:nth-child(n + 5) {
+    display: none;
+  }
+  :global(html.motion) .collage .print {
+    width: calc(var(--w) * 1.5vw);
+  }
+  :global(html.motion) .collage__layer--far {
+    opacity: 0.26;
+  }
+  :global(html.motion) .collage__layer--near {
+    opacity: 0.32;
   }
 
   @media (min-width: 768px) {
     :global(html.motion) .strip {
-      --fw: min(46vw, 84svh, 52rem);
-      --gap: 1.25rem;
+      --mm: min(1vw, 1.5svh, 18px);
       height: 100svh;
-      margin-top: 0;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      overflow-x: clip;
     }
     :global(html.motion) .strip__viewport {
       /* pinned: the track is moved by script, and the pointer drags it */
       overflow: visible;
       scroll-snap-type: none;
-      padding-block: 1rem 1.5rem;
       touch-action: pan-y;
       cursor: grab;
+      padding-block: calc(2 * var(--mm));
+    }
+    :global(html.motion) .strip__meta {
+      padding-bottom: 0;
     }
     :global(html.motion) .frame {
       scroll-snap-align: none;
+    }
+    :global(html.motion) .collage__layer {
+      width: calc(100% + var(--drift, 0px));
+    }
+    :global(html.motion) .collage .print:nth-child(n + 5) {
+      display: block;
+    }
+    :global(html.motion) .collage .print {
+      width: calc(var(--w) * 1vw);
+    }
+    :global(html.motion) .collage__layer--far {
+      opacity: 0.36;
+    }
+    :global(html.motion) .collage__layer--near {
+      opacity: 0.48;
     }
   }
 </style>
@@ -276,34 +603,11 @@ const tint = (photo: Photo, n: number) => {
   import { gsap, ScrollTrigger, onPage, getLenis } from '../scripts/motion/core';
   import { isTyping } from '../scripts/film/state';
 
-  // Film advance numbers, kept together so they are easy to tune
-  const MAX_ANGLE = 58; // deg, frames two or more away
-  const NEAR_ANGLE = 38; // deg, the frame next to centre
-  const DEPTH = 90; // px pushed back per frame of distance (capped at 2)
   const ADVANCE = { duration: 0.42, ease: 'power4.out' }; // fast attack, like a lever
   const DRAG_PX = 48;
+  const DRIFT = { far: 0.12, near: 0.26 }; // collage travel as a fraction of the strip's travel
 
   const pad = (n: number) => String(n).padStart(2, '0');
-
-  /**
-   * Curl one frame by its signed distance `d` (in frames) from centre.
-   * Centre stays flat. The hinge sits on the inner edge so the outer edge
-   * folds away, like film lifting off a light table.
-   */
-  function curl(frame: HTMLElement, d: number) {
-    const k = Math.min(Math.abs(d), 2);
-    const side = d < 0 ? -1 : 1;
-    if (k < 0.001) {
-      frame.style.transform = '';
-      frame.style.setProperty('--c', '0');
-      return;
-    }
-    const angle = k <= 1 ? NEAR_ANGLE * k : NEAR_ANGLE + (MAX_ANGLE - NEAR_ANGLE) * (k - 1);
-    frame.style.transformOrigin = side > 0 ? '0% 50%' : '100% 50%';
-    frame.style.transform = `perspective(1400px) translateZ(${-k * DEPTH}px) rotateY(${side * angle}deg) scale(${1 - k * 0.04})`;
-    frame.style.setProperty('--c', String(Math.min(1, k)));
-    frame.style.setProperty('--s', String(side));
-  }
 
   onPage(({ motion }) => {
     const section = document.querySelector<HTMLElement>('[data-photos]');
@@ -311,15 +615,23 @@ const tint = (photo: Photo, n: number) => {
     const viewport = section?.querySelector<HTMLElement>('[data-strip-viewport]');
     const track = section?.querySelector<HTMLElement>('[data-strip-track]');
     const countEl = section?.querySelector<HTMLElement>('[data-strip-count]');
-    if (!motion || !section || !stage || !viewport || !track) return; // reduced motion: static contact sheet
+    const sleeveEl = section?.querySelector<HTMLElement>('[data-strip-sleeve]');
+    if (!motion || !section || !stage || !viewport || !track) return; // reduced motion: static rows, all positives
     const frames = Array.from(track.querySelectorAll<HTMLElement>('[data-frame-item]'));
+    const layers = Array.from(section.querySelectorAll<HTMLElement>('[data-collage-layer]'));
     const total = frames.length;
     if (total < 2) return;
 
     let index = 0;
-    const announce = (i: number) => {
+    /** Focus a frame: develop it, send the old one back to negative, update the captions. */
+    const focus = (i: number) => {
       index = i;
+      frames.forEach((f, k) => f.classList.toggle('is-developed', k === i));
       if (countEl) countEl.textContent = pad(i + 1);
+      if (sleeveEl && frames[i].dataset.sleeve) sleeveEl.textContent = frames[i].dataset.sleeve!;
+    };
+    const announce = (i: number) => {
+      focus(i);
       document.dispatchEvent(new CustomEvent('photos:advance', { detail: { index: i, total } }));
     };
     const stageVisible = () => {
@@ -327,29 +639,51 @@ const tint = (photo: Photo, n: number) => {
       const seen = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
       return seen > Math.min(r.height, innerHeight) * 0.5;
     };
+
+    // Frame centres along the track (layout units, unaffected by piece rotation)
+    let centres: number[] = [];
+    const measure = () => {
+      centres = frames.map((f) => {
+        const piece = f.offsetParent as HTMLElement;
+        return piece.offsetLeft + f.offsetLeft + f.offsetWidth / 2;
+      });
+    };
+    const centreAt = (v: number) => {
+      const lo = Math.max(0, Math.min(total - 1, Math.floor(v)));
+      const hi = Math.min(total - 1, lo + 1);
+      return centres[lo] + (centres[hi] - centres[lo]) * (v - lo);
+    };
+
     const reset = () => {
       track.style.transform = '';
-      frames.forEach((f) => {
-        f.style.transform = '';
-        f.style.transformOrigin = '';
-        f.style.removeProperty('--c');
-        f.style.removeProperty('--s');
+      layers.forEach((l) => {
+        l.style.transform = '';
+        l.style.removeProperty('--drift');
       });
     };
 
     // Two modes, swapped live if the window crosses 768px
     const mm = gsap.matchMedia();
 
-    // Desktop: pin, rest, then ratchet
+    // Desktop: pin, rest, then ratchet. The focused frame sits at the viewport centre.
     mm.add('(min-width: 768px)', () => {
       const pos = { v: 0 }; // fractional frame position, tweened between whole frames
-      let cell = 0;
       const render = () => {
-        track.style.transform = `translate3d(${-pos.v * cell}px,0,0)`;
-        frames.forEach((f, i) => curl(f, i - pos.v));
+        // the track's padding already centres frame 0, so travel is relative to it
+        track.style.transform = `translate3d(${-(centreAt(pos.v) - centres[0])}px,0,0)`;
+        const p = pos.v / (total - 1);
+        layers.forEach((l) => {
+          const drift = parseFloat(l.style.getPropertyValue('--drift')) || 0;
+          l.style.transform = `translate3d(${-p * drift}px,0,0)`;
+        });
       };
-      const measure = () => {
-        cell = frames[1].offsetLeft - frames[0].offsetLeft;
+      const measureAll = () => {
+        measure();
+        const travel = centres[total - 1] - centres[0];
+        layers.forEach((l) => {
+          const k = DRIFT[l.dataset.collageLayer as keyof typeof DRIFT] ?? 0.15;
+          l.style.setProperty('--drift', `${travel * k}px`);
+        });
       };
       const advance = (i: number) => {
         if (i === index) return;
@@ -366,10 +700,9 @@ const tint = (photo: Photo, n: number) => {
         pin: true,
         invalidateOnRefresh: true,
         onRefresh: (self) => {
-          measure();
-          index = Math.min(total - 1, Math.floor(self.progress * total));
+          measureAll();
+          focus(Math.min(total - 1, Math.floor(self.progress * total)));
           pos.v = index;
-          if (countEl) countEl.textContent = pad(index + 1);
           render();
         },
         onUpdate: (self) => advance(Math.min(total - 1, Math.floor(self.progress * total))),
@@ -423,30 +756,31 @@ const tint = (photo: Photo, n: number) => {
       };
     });
 
-    // Mobile: native scroll-snap, curl driven by each frame's distance from centre
+    // Mobile: native scroll-snap; the frame nearest the centre is the developed one. Collage stays still.
     mm.add('(max-width: 767px)', () => {
       let raf = 0;
       const update = () => {
         raf = 0;
+        if (!centres.length) measure();
         const mid = viewport.scrollLeft + viewport.clientWidth / 2;
         let best = 0;
-        let bestD = Infinity;
-        frames.forEach((f, i) => {
-          const d = (f.offsetLeft + f.offsetWidth / 2 - mid) / (f.offsetWidth + 16);
-          curl(f, d);
-          if (Math.abs(d) < bestD) {
-            bestD = Math.abs(d);
-            best = i;
-          }
+        centres.forEach((c, i) => {
+          if (Math.abs(c - mid) < Math.abs(centres[best] - mid)) best = i;
         });
         if (best !== index) announce(best);
       };
       const queue = () => {
         if (!raf) raf = requestAnimationFrame(update);
       };
+      const onResize = () => {
+        measure();
+        queue();
+      };
+      measure();
       update();
+      requestAnimationFrame(onResize); // layout may still be settling after a live mode swap
       viewport.addEventListener('scroll', queue, { passive: true });
-      window.addEventListener('resize', queue);
+      window.addEventListener('resize', onResize);
 
       // Arrow keys also step the snap strip (tablets with keyboards, narrow windows)
       const onKey = (e: KeyboardEvent) => {
@@ -454,15 +788,14 @@ const tint = (photo: Photo, n: number) => {
         const next = index + (e.key === 'ArrowRight' ? 1 : -1);
         if (next < 0 || next >= total) return;
         e.preventDefault();
-        const f = frames[next];
-        viewport.scrollTo({ left: f.offsetLeft + f.offsetWidth / 2 - viewport.clientWidth / 2, behavior: 'smooth' });
+        viewport.scrollTo({ left: centres[next] - viewport.clientWidth / 2, behavior: 'smooth' });
       };
       document.addEventListener('keydown', onKey);
 
       return () => {
         if (raf) cancelAnimationFrame(raf);
         viewport.removeEventListener('scroll', queue);
-        window.removeEventListener('resize', queue);
+        window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);
         reset();
       };
