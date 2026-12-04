@@ -18,7 +18,7 @@ export const site = {
     'I came to software from electrical engineering, spent two years on backend systems, and now work mostly with language models. The approach hasn’t changed much: get it working, measure it, then make it dependable. The demo is the easy part. Most of my time goes into what comes after it: evals, edge cases, latency, and output a person can actually trust.',
   description:
     'Ankit Bhanja (astaph0r) is an AI engineer in Delhi building LLM products: RAG, LangGraph agents and the full-stack work around them. Previously a software engineer at Incedo.',
-  url: 'https://astaph0r.github.io', // PLACEHOLDER: confirm production URL
+  url: 'https://ankitbhanja.me',
   email: 'ankit.bhanja.2501@gmail.com',
   location: 'Delhi',
   timezone: 'Asia/Kolkata',
