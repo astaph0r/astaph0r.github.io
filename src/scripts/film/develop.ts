@@ -1,25 +1,33 @@
 /**
- * The "development" transition: one WebGL canvas that develops a frame on
- * screen (latent emulsion -> orange-mask negative -> print on paper -> positive).
- * The curves are our own, in the spirit of a spectral film simulator: a per-dye
- * sigmoid density curve, highlights developing first, staggered dye layers,
- * then a print whose shadows appear first. At t = 1 the output is the source
- * image exactly, so the hand-off to the CSS positive is seamless.
+ * Offline "darkroom": renders each photo's stills ahead of time so nothing
+ * heavy ever runs while the strip is moving.
  *
- * One context for the whole page. The canvas is moved into the frame being
- * developed, renders only while animating, and is removed afterwards. Any
- * failure (no WebGL, tainted texture, lost context) falls back to the CSS
- * crossfade by calling `onDone` straight away.
+ *   latent    barely-there shapes in the emulsion (stage 02)
+ *   negative  low-contrast colour negative under the orange mask (stage 03)
+ *   glow      the developed negative on the light table, richer (stage 04)
+ *   positive  the print, with the stock's look baked in (stage 05)
+ *
+ * One hidden WebGL context renders them at the frame's display size x DPR
+ * (capped), one still per idle slice, and hands back blob object URLs plus an
+ * ImageBitmap of the positive and a ladder of dissolve masks. The negative
+ * model is our own (a per-dye sigmoid density curve, gamma ~0.65, the orange
+ * base, a scanner-style gain); the positive ports the same print curve and
+ * stock colour that FilmFilters.astro feeds to the SVG filter, so the CSS
+ * filter is only a fallback. Free of spektrafilm code and data.
+ *
+ * Any failure (no WebGL, tainted image, lost context) reports `supported =
+ * false` / null and the caller falls back to the CSS positive.
  */
+import { channelGains, stockById, type PrintSettings, type StockId } from './model';
 
-const DURATION = 1800; // ms for t 0 -> 1
-const MAX_BAKE_WIDTH = 1200;
+export const MAX_WIDTH = 1200;
+export const MASK_STEPS = 18;
 
 const VERT = /* glsl */ `
 attribute vec2 aPos;
 varying vec2 vUv;
 void main() {
-  vUv = aPos * 0.5 + 0.5;
+  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); // image space: v grows downward
   gl_Position = vec4(aPos, 0.0, 1.0);
 }`;
 
@@ -27,22 +35,24 @@ const FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D uTex;
-uniform vec4 uCover;   // uv scale (xy) and offset (zw): object-fit: cover
-uniform float uT;      // development progress 0..1
-uniform float uBake;   // 1: fully developed negative, no grain
-uniform float uSeed;   // grain re-seed, a few times over the animation
-uniform float uGrainPx; // grain cell in device pixels
+uniform vec2 uTexel;       // 1 / texture size
+uniform float uScale;      // output px per css px
+uniform float uMode;       // 1 latent, 2 negative, 3 glow, 4 positive
+uniform float uSeed;
+// stock (positive)
+uniform vec3 uGain;        // enlarger gains per channel
+uniform vec4 uCurve;       // contrast, pivot, lift, saturation
+uniform vec3 uSGain;
+uniform vec3 uSOff;
+uniform float uHal;        // halation slope (strength * 1.4)
 
 const float LN10 = 2.302585093;
-// Negative dye layers: R/cyan, G/magenta, B/yellow
 const vec3 DMAX = vec3(2.0, 1.8, 2.1);
-const vec3 BASE = vec3(0.20, 0.62, 0.78);      // orange mask density
-const vec3 START = vec3(0.0, 0.06, 0.12);      // artistic stagger: cyan, magenta, yellow
-const float E0 = -0.742;                        // log10(0.18 + 1e-3): mid grey sits at mid density
-const float GAMMA_NEG = 0.65;                   // midtone slope of density vs log exposure
-const vec3 PAPER = vec3(0.949, 0.937, 0.914);   // #f2efe9
-const vec3 MILKY = vec3(178.0, 176.0, 160.0) / 255.0;
+const vec3 BASE = vec3(0.20, 0.62, 0.78);   // orange mask density
+const float E0 = -0.742;                     // mid grey sits at mid density
+const float GAMMA_NEG = 0.65;                // midtone slope of density vs log exposure
 const vec3 NEG_BASE_SRGB = vec3(220.0, 140.0, 105.0) / 255.0;
+const vec3 BLANK = vec3(21.0, 14.0, 11.0) / 255.0;
 
 vec3 s2l(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 l2s(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
@@ -52,180 +62,262 @@ float hash(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+float grain(float px) {
+  vec2 cell = floor(gl_FragCoord.xy / px) + uSeed * 31.7;
+  return hash(cell) + hash(cell + 17.3) - 1.0;
+}
 
-void main() {
-  vec2 uv = vUv * uCover.xy + uCover.zw;
-  vec3 src = texture2D(uTex, uv).rgb;
-  if (uBake < 0.5 && uT >= 1.0) { gl_FragColor = vec4(src, 1.0); return; }
+vec3 tex(vec2 uv) { return texture2D(uTex, uv).rgb; }
 
+float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+/** the print curve, per channel: same maths as model.ts response() */
+vec3 curve(vec3 x) {
+  float k = uCurve.x, p = uCurve.y, lift = uCurve.z;
+  float lo = 1.0 / (1.0 + exp(k * p));
+  float hi = 1.0 / (1.0 + exp(-k * (1.0 - p)));
+  vec3 s = (1.0 / (1.0 + exp(-k * (x * uGain - p))) - lo) / (hi - lo);
+  return clamp(lift + (1.0 - lift - 0.035) * s, 0.0, 1.0);
+}
+/** curve, then saturation around luma and the stock's colour gain and offset (colourMatrix) */
+vec3 grade(vec3 src) {
+  vec3 v = curve(src);
+  float l = lumaOf(v);
+  return clamp(mix(vec3(l), v, uCurve.w) * uSGain + uSOff, 0.0, 1.0);
+}
+float hmask(vec3 g) { return clamp(1.4 * g.r + 2.8 * g.g + 0.4 * g.b - 3.6, 0.0, 1.0); }
+
+vec3 negative(vec3 src, float contrast, float sat, float bright) {
   vec3 lin = s2l(src);
   vec3 logE = log(lin + 1e-3) / LN10;
-
-  // ---- Negative: Dneg = Dmax * sigmoid(k * (logE - e0)), midtone slope GAMMA_NEG
   vec3 k = 4.0 * GAMMA_NEG / DMAX;
-  vec3 Dfin = DMAX / (1.0 + exp(-k * (logE - E0)));
-  // highlights develop first (high exposure reduces fastest); dye layers start staggered
-  vec3 hi = smoothstep(vec3(-2.4), vec3(-0.1), logE);
-  vec3 p = clamp((uT - 0.12 - START - 0.12 * (1.0 - hi)) / 0.22, 0.0, 1.0);
-  p = 1.0 - (1.0 - p) * (1.0 - p);
-  if (uBake > 0.5) p = vec3(1.0);
-  vec3 trans = pow(vec3(10.0), -(Dfin * p + BASE));
-  // scanner-style exposure normalisation: the bare base reads as NEG_BASE_SRGB,
-  // and the gain eases up as density builds so the negative stays readable
+  vec3 D = DMAX / (1.0 + exp(-k * (logE - E0)));
+  float dm = (D.r + D.g + D.b) / 3.0;
+  D = mix(vec3(dm), D, sat);                       // dye saturation
+  D = vec3(1.0) + (D - vec3(1.0)) * contrast;      // tonal contrast around mid density
+  vec3 trans = pow(vec3(10.0), -(max(D, 0.0) + BASE));
   vec3 g0 = s2l(NEG_BASE_SRGB) / pow(vec3(10.0), -BASE);
-  vec3 g1 = g0 * 3.6; // same balance as the bare base, so the orange mask survives
-  float pm = (p.r + p.g + p.b) / 3.0;
-  vec3 negS = l2s(trans * mix(g0, g1, pm));
+  vec3 g1 = g0 * 3.6;                              // same balance as the bare base
+  return l2s(trans * g1 * bright);
+}
 
-  float clear = uBake > 0.5 ? 1.0 : smoothstep(0.07, 0.15, uT);          // milky emulsion clears to the base
-  vec3 col = mix(MILKY, negS, clear);
+void main() {
+  vec2 uv = vUv;
+  vec3 src = tex(uv);
+  vec3 col;
 
-  // ---- Print on paper (t 0.55 -> 1): shadows first, high contrast relaxing to final
-  float tp = clamp((uT - 0.58) / 0.42, 0.0, 1.0);
-  vec3 Df = clamp(-log(max(lin, vec3(1e-4))) / LN10, 0.0, 4.0);
-  float gam = 1.0 + 1.5 * (1.0 - tp) * (1.0 - tp);   // ~2.5 early, 1 at the end
-  vec3 Dc = max(vec3(0.0), 0.7 + (Df - 0.7) * gam);
-  vec3 Dn = clamp(Df / 2.5, 0.0, 1.0);
-  vec3 r = min(vec3(1.0), tp * (1.0 + 2.0 * Dn));    // larger density reaches 1 sooner
-  r = pow(r, vec3(2.0));
-  vec3 paperLin = mix(s2l(PAPER), vec3(1.0), smoothstep(0.5, 1.0, tp));
-  vec3 printS = l2s(paperLin * pow(vec3(10.0), -(Dc * r)));
-
-  float toPaper = uBake > 0.5 ? 0.0 : smoothstep(0.55, 0.63, uT);
-  col = mix(col, printS, toPaper);
-
-  // ---- Grain, proportional to how fast density is changing; stable per pixel
-  if (uBake < 0.5) {
-    float act = max(sin(3.14159265 * clamp((uT - 0.12) / 0.48, 0.0, 1.0)),
-                    sin(3.14159265 * clamp((uT - 0.6) / 0.4, 0.0, 1.0)));
-    float amp = 0.085 * act + 0.03 * (1.0 - clear);
-    vec2 cell = floor(gl_FragCoord.xy / uGrainPx) + uSeed * vec2(37.1, 91.7);
-    float n = hash(cell) + hash(cell + 17.3) - 1.0;
-    float c = hash(cell + 5.7) - 0.5;
-    col += (n + vec3(c, -c, c) * 0.25) * amp * (0.5 + 0.5 * (1.0 - abs(col.g * 2.0 - 1.0)));
+  if (uMode < 1.5) {
+    // latent: a whisper of the image in the unexposed base
+    float sp = 5.0 * uScale;
+    vec3 b = src;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      b += tex(uv + vec2(cos(a), sin(a)) * uTexel * sp);
+    }
+    float L = lumaOf(b / 9.0);
+    col = BLANK * (1.0 + (L - 0.5) * 1.1) + vec3(0.10, 0.075, 0.05) * L * L * 0.55;
+    col += grain(1.0) * 0.010;
+  } else if (uMode < 2.5) {
+    col = negative(src, 0.62, 0.78, 0.55);
+    col += grain(1.0) * 0.016;
+  } else if (uMode < 3.5) {
+    col = negative(src, 0.95, 1.12, 1.0);
+    col += grain(1.0) * 0.014;
+  } else {
+    vec3 g = grade(src);
+    // halation: highlights bloom red-orange (the SVG filter's blur of std 9 css px, as rings of taps)
+    float sg = 9.0 * uScale;
+    float acc = hmask(g);
+    float wsum = 1.0;
+    for (int r = 1; r <= 4; r++) {
+      float rad = (r == 1 ? 0.5 : r == 2 ? 1.0 : r == 3 ? 1.7 : 2.5) * sg;
+      float w = exp(-0.5 * rad * rad / (sg * sg));
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.7853982 + float(r) * 0.4;
+        acc += w * hmask(grade(tex(uv + vec2(cos(a), sin(a)) * uTexel * rad)));
+        wsum += w;
+      }
+    }
+    float ha = clamp(acc / wsum * uHal, 0.0, 1.0);
+    vec3 halo = vec3(1.0, 0.22, 0.06) * ha;
+    col = g + halo - g * halo;
+    col += grain(1.0) * 0.004;
   }
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-export interface DevelopOptions {
-  /** Freeze at this progress (0..1): render once, no animation, no hand-off. Debug only. */
-  t?: number;
-  /** Called when development finishes, or straight away if it cannot run (fallback). Not called on cancel. */
-  onDone?: () => void;
+export interface FrameStills {
+  latent: string;
+  negative: string;
+  glow: string;
+  positive: string;
+  /** the positive, decoded, for the dissolve canvas */
+  bitmap: ImageBitmap;
+  /** alpha masks, thresholds low -> high, shadows converting first */
+  masks: ImageBitmap[];
+  w: number;
+  h: number;
+  /** which print settings the positive was baked with */
+  key: string;
 }
 
-export interface Developer {
+export interface Renderer {
   readonly supported: boolean;
-  /** True while an animation is running */
-  readonly busy: boolean;
-  develop(frameEl: HTMLElement, opts?: DevelopOptions): void;
-  cancel(): void;
-  /** Render the developed negative once and bake it into the frame's negative layer */
-  bakeNegative(frameEl: HTMLElement): Promise<boolean>;
+  /** Create the GL context now; false if WebGL is unavailable. */
+  warm(): boolean;
+  /** Render and encode all stills for one frame, yielding to idle time between steps. Null on failure. */
+  render(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, seed: number, settings: PrintSettings): Promise<FrameStills | null>;
+  /** Re-bake only the positive (the print settings changed). */
+  rebakePositive(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, settings: PrintSettings): Promise<{ url: string; bitmap: ImageBitmap; key: string } | null>;
   destroy(): void;
 }
 
-interface Run {
-  frame: HTMLElement;
-  tex: WebGLTexture;
-  cover: [number, number, number, number];
-  onDone?: () => void;
-  freeze?: number;
-  filter: string;
-  t0: number;
-  t: number;
-}
-
-// The stock's print filter belongs to the positive: it joins once the view has gone to paper
-const FILTER_FROM = 0.63;
-const applyFilter = (c: HTMLCanvasElement, r: Run) => {
-  c.style.filter = r.t >= FILTER_FROM ? r.filter : '';
-};
-
-const ease = (u: number) => u + 0.3 * ((1 - (1 - u) * (1 - u)) - u); // mostly linear, a little ease-out
-
-const posImg = (frame: HTMLElement) =>
-  frame.querySelector<HTMLImageElement>('.dev--pos img.dev__img');
-const boxOf = (frame: HTMLElement) => frame.querySelector<HTMLElement>('[data-develop]');
-
-function waitForImage(img: HTMLImageElement): Promise<boolean> {
-  const ok = () => img.complete && img.naturalWidth > 0;
-  if (ok()) return Promise.resolve(true);
-  img.loading = 'eager';
-  return new Promise((resolve) => {
-    const done = () => resolve(ok());
-    img.addEventListener('load', done, { once: true });
-    img.addEventListener('error', done, { once: true });
-    setTimeout(done, 4000);
+export const idle = (): Promise<void> =>
+  new Promise((resolve) => {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 400 });
+    else setTimeout(resolve, 30);
   });
+
+export function printKey(film: StockId, s: PrintSettings) {
+  return [s.print === 'as-shot' ? film : s.print, s.ev, s.y, s.m, s.halation ?? 'd'].join('|');
 }
 
-export function createDeveloper(): Developer {
+// ---- Value noise, for the dissolve masks ----
+const h2 = (x: number, y: number, s: number) => {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 2147483647);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+};
+const smooth = (t: number) => t * t * (3 - 2 * t);
+function vnoise(x: number, y: number, s: number) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const fx = smooth(x - xi), fy = smooth(y - yi);
+  const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+
+/** Dissolve masks: threshold ladder over (noise + luminance), so shadows convert first. */
+async function buildMasks(bitmap: ImageBitmap, seed: number): Promise<ImageBitmap[]> {
+  const mw = 192;
+  const mh = Math.max(8, Math.round((mw * bitmap.height) / bitmap.width));
+  const c = document.createElement('canvas');
+  c.width = mw;
+  c.height = mh;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  x.drawImage(bitmap, 0, 0, mw, mh);
+  const px = x.getImageData(0, 0, mw, mh).data;
+  // soften luminance so the dissolve edge follows the picture's forms, not its pixels
+  const lum = new Float32Array(mw * mh);
+  for (let k = 0; k < lum.length; k++) lum[k] = (0.2126 * px[k * 4] + 0.7152 * px[k * 4 + 1] + 0.0722 * px[k * 4 + 2]) / 255;
+  const tmp = new Float32Array(lum.length);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < mh; j++)
+      for (let i = 0; i < mw; i++) {
+        let a = 0;
+        for (let d = -4; d <= 4; d++) a += lum[j * mw + Math.min(mw - 1, Math.max(0, i + d))];
+        tmp[j * mw + i] = a / 9;
+      }
+    for (let j = 0; j < mh; j++)
+      for (let i = 0; i < mw; i++) {
+        let a = 0;
+        for (let d = -4; d <= 4; d++) a += tmp[Math.min(mh - 1, Math.max(0, j + d)) * mw + i];
+        lum[j * mw + i] = a / 9;
+      }
+  }
+  const F = new Float32Array(mw * mh);
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < mh; j++) {
+    for (let i = 0; i < mw; i++) {
+      const k = j * mw + i;
+      const L = lum[k];
+      const u = (i / mw) * 5.5, v = (j / mh) * 5.5 * (mh / mw) * (mw / mh);
+      const n = vnoise(u, v, seed) * 0.55 + vnoise(u * 2.1, v * 2.1, seed + 7) * 0.3 + vnoise(u * 4.3, v * 4.3, seed + 13) * 0.15;
+      const f = n * 0.64 + L * 0.36;
+      F[k] = f;
+      if (f < lo) lo = f;
+      if (f > hi) hi = f;
+    }
+  }
+  const range = hi - lo || 1;
+  const e = 0.14;
+  const out: ImageBitmap[] = [];
+  const data = new ImageData(mw, mh);
+  for (let s = 0; s < MASK_STEPS; s++) {
+    const tau = -e + ((1 + 2 * e) * s) / (MASK_STEPS - 1);
+    for (let k = 0; k < F.length; k++) {
+      const f = (F[k] - lo) / range;
+      const t = Math.min(1, Math.max(0, (f - (tau - e)) / (2 * e)));
+      const a = 1 - smooth(t);
+      data.data[k * 4] = data.data[k * 4 + 1] = data.data[k * 4 + 2] = 255;
+      data.data[k * 4 + 3] = Math.round(a * 255);
+    }
+    out.push(await createImageBitmap(data));
+  }
+  return out;
+}
+
+export function createRenderer(): Renderer {
   let canvas: HTMLCanvasElement | null = null;
   let gl: WebGLRenderingContext | null = null;
   let prog: WebGLProgram | null = null;
-  let loc: Record<string, WebGLUniformLocation | null> = {};
+  const loc: Record<string, WebGLUniformLocation | null> = {};
   let broken = false;
   let destroyed = false;
-  let raf = 0;
-  let token = 0;
-  let run: Run | null = null;
-  let pending: (() => void) | null = null; // onDone of a develop still waiting on its image
 
   const init = (): boolean => {
     if (broken || destroyed) return false;
     if (gl) return true;
     try {
       canvas = document.createElement('canvas');
-      Object.assign(canvas.style, {
-        position: 'absolute',
-        inset: '0',
-        width: '100%',
-        height: '100%',
-        display: 'block',
-        zIndex: '3',
-        pointerEvents: 'none',
-      });
-      canvas.setAttribute('aria-hidden', 'true');
       const ctx = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
       if (!ctx) throw new Error('no webgl');
       gl = ctx;
       const sh = (type: number, src: string) => {
-        const s = gl!.createShader(type)!;
-        gl!.shaderSource(s, src);
-        gl!.compileShader(s);
-        if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) || 'shader');
+        const s = ctx.createShader(type)!;
+        ctx.shaderSource(s, src);
+        ctx.compileShader(s);
+        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) throw new Error(ctx.getShaderInfoLog(s) || 'shader');
         return s;
       };
-      prog = gl.createProgram()!;
-      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
-      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'link');
-      gl.useProgram(prog);
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-      const a = gl.getAttribLocation(prog, 'aPos');
-      gl.enableVertexAttribArray(a);
-      gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ['uTex', 'uCover', 'uT', 'uBake', 'uSeed', 'uGrainPx']) loc[n] = gl.getUniformLocation(prog, n);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      prog = ctx.createProgram()!;
+      ctx.attachShader(prog, sh(ctx.VERTEX_SHADER, VERT));
+      ctx.attachShader(prog, sh(ctx.FRAGMENT_SHADER, FRAG));
+      ctx.linkProgram(prog);
+      if (!ctx.getProgramParameter(prog, ctx.LINK_STATUS)) throw new Error(ctx.getProgramInfoLog(prog) || 'link');
+      ctx.useProgram(prog);
+      const buf = ctx.createBuffer();
+      ctx.bindBuffer(ctx.ARRAY_BUFFER, buf);
+      ctx.bufferData(ctx.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), ctx.STATIC_DRAW);
+      const a = ctx.getAttribLocation(prog, 'aPos');
+      ctx.enableVertexAttribArray(a);
+      ctx.vertexAttribPointer(a, 2, ctx.FLOAT, false, 0, 0);
+      for (const n of ['uTex', 'uTexel', 'uScale', 'uMode', 'uSeed', 'uGain', 'uCurve', 'uSGain', 'uSOff', 'uHal']) loc[n] = ctx.getUniformLocation(prog, n);
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
         broken = true;
-        stop(true);
       });
       return true;
     } catch (err) {
-      console.warn('[develop] WebGL unavailable, using CSS crossfade', err);
+      console.warn('[develop] WebGL unavailable, using the CSS positive', err);
       broken = true;
       return false;
     }
   };
 
-  /** Upload the image already cropped (object-fit: cover) and resampled to the canvas size by the browser's own scaler, so it matches the CSS image */
-  const upload = (img: HTMLImageElement, w: number, h: number): WebGLTexture | null => {
+  /** Crop to the box (object-fit: cover) and resample off the main thread */
+  const prepare = async (img: HTMLImageElement, w: number, h: number) => {
+    const full = await createImageBitmap(img);
+    const ar = w / h;
+    let sw = full.width, sh = full.height;
+    if (sw / sh > ar) sw = Math.round(sh * ar);
+    else sh = Math.round(sw / ar);
+    const sx = Math.round((full.width - sw) / 2), sy = Math.round((full.height - sh) / 2);
+    const cropped = await createImageBitmap(full, sx, sy, sw, sh, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+    full.close();
+    return cropped;
+  };
+
+  const upload = (bm: ImageBitmap) => {
     const g = gl!;
     const tex = g.createTexture()!;
     g.activeTexture(g.TEXTURE0);
@@ -234,174 +326,181 @@ export function createDeveloper(): Developer {
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
-    try {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      const x = c.getContext('2d')!;
-      x.imageSmoothingQuality = 'high';
-      const ai = img.naturalWidth / img.naturalHeight;
-      // draw the whole image scaled to cover (naturalWidth is density-corrected under srcset, so avoid source rects)
-      const dw = ai > w / h ? h * ai : w;
-      const dh = ai > w / h ? h : w / ai;
-      x.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, c);
-    } catch (err) {
-      console.warn('[develop] texture upload failed (tainted?), using CSS crossfade', err);
-      g.deleteTexture(tex);
-      return null;
-    }
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, bm);
     return tex;
   };
 
-  const COVER: Run['cover'] = [1, 1, 0, 0];
-
-  const draw = (tex: WebGLTexture, cover: Run['cover'], t: number, bake: boolean) => {
+  const setStock = (film: StockId, s: PrintSettings) => {
     const g = gl!;
-    g.viewport(0, 0, canvas!.width, canvas!.height);
-    g.activeTexture(g.TEXTURE0);
-    g.bindTexture(g.TEXTURE_2D, tex);
-    g.uniform1i(loc.uTex, 0);
-    g.uniform4f(loc.uCover, cover[0], cover[1], cover[2], cover[3]);
-    g.uniform1f(loc.uT, t);
-    g.uniform1f(loc.uBake, bake ? 1 : 0);
-    g.uniform1f(loc.uSeed, Math.min(3, Math.floor(t * 4)));
-    g.uniform1f(loc.uGrainPx, Math.max(1, canvas!.width / 900));
+    const stock = stockById[s.print === 'as-shot' ? film : s.print];
+    const gains = channelGains(s);
+    const hal = (s.halation ?? stock.halation) * 1.4;
+    g.uniform3f(loc.uGain, gains[0], gains[1], gains[2]);
+    g.uniform4f(loc.uCurve, stock.contrast, stock.pivot, stock.lift, stock.saturation);
+    g.uniform3f(loc.uSGain, stock.gain[0], stock.gain[1], stock.gain[2]);
+    g.uniform3f(loc.uSOff, stock.offset[0], stock.offset[1], stock.offset[2]);
+    g.uniform1f(loc.uHal, hal);
+  };
+
+  /** Draw one mode and start its JPEG encode in the same task (the drawing buffer is only valid until then) */
+  const still = (mode: number, scale: number, seed: number) => {
+    const g = gl!;
+    g.uniform1f(loc.uMode, mode);
+    g.uniform1f(loc.uSeed, seed);
+    g.uniform1f(loc.uScale, scale);
     g.drawArrays(g.TRIANGLES, 0, 3);
+    return new Promise<Blob | null>((resolve) => canvas!.toBlob((b) => resolve(b), 'image/jpeg', 0.92));
   };
 
-  const layout = (box: HTMLElement) => {
+  const begin = (bm: ImageBitmap, w: number, h: number, cssW: number) => {
+    const g = gl!;
+    canvas!.width = w;
+    canvas!.height = h;
+    g.viewport(0, 0, w, h);
+    const tex = upload(bm);
+    g.uniform1i(loc.uTex, 0);
+    g.uniform2f(loc.uTexel, 1 / w, 1 / h);
+    return { tex, scale: w / cssW };
+  };
+
+  const sizeOf = (box: { w: number; h: number }) => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas!.width = Math.max(2, Math.round(box.clientWidth * dpr));
-    canvas!.height = Math.max(2, Math.round(box.clientHeight * dpr));
+    const w = Math.min(MAX_WIDTH, Math.max(320, Math.round(box.w * dpr)));
+    return { w, h: Math.max(2, Math.round((w * box.h) / box.w)) };
   };
 
-  /** Stop the running animation. `fallback`: still report done so the CSS positive shows. */
-  const stop = (fallback: boolean) => {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    token++;
-    const r = run;
-    const wait = pending;
-    run = null;
-    pending = null;
-    if (r && gl) gl.deleteTexture(r.tex);
-    canvas?.remove();
-    if (fallback) (r?.onDone ?? wait)?.();
-  };
-
-  const tick = (now: number) => {
-    const r = run;
-    if (!r || !gl) return;
-    const u = Math.min(1, (now - r.t0) / DURATION);
-    r.t = u >= 1 ? 1 : ease(u);
-    draw(r.tex, r.cover, r.t, false);
-    applyFilter(canvas!, r);
-    if (u < 1) {
-      raf = requestAnimationFrame(tick);
-      return;
-    }
-    // Hand-off: show the CSS positive and drop the canvas in the same frame
-    const { frame, onDone } = r;
-    frame.classList.add('is-handoff');
-    run = null;
-    raf = 0;
-    gl.deleteTexture(r.tex);
-    onDone?.();
-    canvas?.remove();
-    requestAnimationFrame(() => requestAnimationFrame(() => frame.classList.remove('is-handoff')));
-  };
-
-  const dev: Developer = {
+  const r: Renderer = {
     get supported() {
       return !broken && !destroyed;
     },
-    get busy() {
-      return !!run && run.freeze === undefined;
+
+    warm() {
+      return init();
     },
 
-    develop(frame, opts = {}) {
-      stop(false);
-      const done = opts.onDone;
-      const img = posImg(frame);
-      const box = boxOf(frame);
-      if (!img || !box || !init()) {
-        done?.();
-        return;
-      }
-      const my = token;
-      pending = done ?? null;
-      waitForImage(img).then((ok) => {
-        if (my !== token || destroyed) return;
-        pending = null;
-        if (ok) {
-          box.appendChild(canvas!);
-          layout(box);
-        }
-        const tex = ok ? upload(img, canvas!.width, canvas!.height) : null;
-        if (!tex) {
-          canvas!.remove();
-          done?.();
-          return;
-        }
-        const filter = getComputedStyle(img).filter;
-        const cover = COVER;
-        run = { frame, tex, cover, onDone: done, freeze: opts.t, filter: filter === 'none' ? '' : filter, t0: performance.now(), t: opts.t ?? 0 };
-        applyFilter(canvas!, run);
-        draw(tex, cover, run.t, false);
-        if (opts.t === undefined) raf = requestAnimationFrame((n) => ((run!.t0 = n), tick(n)));
-      });
-    },
-
-    cancel() {
-      stop(false);
-    },
-
-    async bakeNegative(frame) {
-      const img = posImg(frame);
-      const box = boxOf(frame);
-      const neg = frame.querySelector<HTMLElement>('.dev--neg');
-      const negImg = neg?.querySelector<HTMLImageElement>('img.dev__img');
-      if (!img || !box || !neg || !negImg || !init() || dev.busy) return false;
-      if (!(await waitForImage(img)) || dev.busy || destroyed || !gl) return false;
+    async render(img, film, box, seed, settings) {
+      if (!init()) return null;
+      const urls: string[] = [];
       let tex: WebGLTexture | null = null;
-      let url = '';
       try {
-        // the display size x DPR, but the layout may still be settling: never below 640 or above the source
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const want = Math.max(640, Math.round(box.clientWidth * dpr));
-        const w = Math.min(MAX_BAKE_WIDTH, want, img.naturalWidth);
-        canvas!.width = w;
-        canvas!.height = Math.round((w * box.clientHeight) / box.clientWidth);
-        tex = upload(img, canvas!.width, canvas!.height);
-        if (!tex) return false;
-        draw(tex, COVER, 0.6, true);
-        url = canvas!.toDataURL('image/jpeg', 0.9);
+        const { w, h } = sizeOf(box);
+        const bm = await prepare(img, w, h);
+        await idle();
+        if (destroyed || !gl) return bm.close(), null;
+        const b = begin(bm, w, h, box.w);
+        tex = b.tex;
+        setStock(film, settings);
+        const blobs: Record<string, Blob | null> = {};
+        for (const [name, mode] of [['latent', 1], ['negative', 2], ['glow', 3], ['positive', 4]] as const) {
+          if (destroyed || !gl) throw new Error('destroyed');
+          blobs[name] = await still(mode, b.scale, seed);
+          if (!blobs[name]) throw new Error('encode failed');
+          await idle();
+        }
+        if (gl.isContextLost()) throw new Error('context lost');
+        gl.deleteTexture(tex);
+        tex = null;
+        const bitmap = await createImageBitmap(blobs.positive!);
+        await idle();
+        const masks = await buildMasks(bm, seed);
+        bm.close();
+        const u = (n: string) => {
+          const url = URL.createObjectURL(blobs[n]!);
+          urls.push(url);
+          return url;
+        };
+        return { latent: u('latent'), negative: u('negative'), glow: u('glow'), positive: u('positive'), bitmap, masks, w, h, key: printKey(film, settings) };
       } catch (err) {
-        console.warn('[develop] bake failed, keeping CSS invert', err);
+        console.warn('[develop] render failed, using the CSS positive', err);
+        urls.forEach((x) => URL.revokeObjectURL(x));
+        if (tex && gl) gl.deleteTexture(tex);
+        return null;
       }
-      if (tex) gl.deleteTexture(tex);
-      if (run) {
-        // a frozen debug frame shares the canvas: put it back
-        layout(run.frame.querySelector<HTMLElement>('[data-develop]')!);
-        draw(run.tex, run.cover, run.t, false);
+    },
+
+    async rebakePositive(img, film, box, settings) {
+      if (!init()) return null;
+      let tex: WebGLTexture | null = null;
+      try {
+        const { w, h } = sizeOf(box);
+        const bm = await prepare(img, w, h);
+        await idle();
+        if (destroyed || !gl) return bm.close(), null;
+        const b = begin(bm, w, h, box.w);
+        tex = b.tex;
+        bm.close();
+        setStock(film, settings);
+        const blob = await still(4, b.scale, 0);
+        gl.deleteTexture(tex);
+        if (!blob) return null;
+        return { url: URL.createObjectURL(blob), bitmap: await createImageBitmap(blob), key: printKey(film, settings) };
+      } catch (err) {
+        if (tex && gl) gl.deleteTexture(tex);
+        return null;
       }
-      if (!url) return false;
-      negImg.removeAttribute('srcset');
-      negImg.removeAttribute('sizes');
-      negImg.src = url;
-      neg.classList.add('is-baked');
-      return true;
     },
 
     destroy() {
-      stop(false);
       destroyed = true;
       if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
-      canvas?.remove();
       gl = null;
       canvas = null;
     },
   };
-  return dev;
+  return r;
+}
+
+// ---- Shared assets, generated once ----
+
+/** A fine static grain tile for the blank film base (PNG, white noise with alpha). */
+export async function makeGrainTile(): Promise<string | null> {
+  const c = document.createElement('canvas');
+  c.width = c.height = 160;
+  const x = c.getContext('2d');
+  if (!x) return null;
+  const d = x.createImageData(160, 160);
+  for (let i = 0; i < 160 * 160; i++) {
+    const v = Math.random();
+    d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v > 0.5 ? 255 : 120;
+    d.data[i * 4 + 3] = Math.round(Math.abs(v - 0.5) * 2 * 120);
+  }
+  x.putImageData(d, 0, 0);
+  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'));
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+/**
+ * The developer drop: an alpha "blob" (solid centre, organic noisy edge) that CSS
+ * scales as a mask, and a faint ring image for the concentric ripples.
+ */
+export async function makeRippleAssets(): Promise<{ blob: string; ring: string } | null> {
+  const N = 384;
+  const mk = async (fn: (nx: number, ny: number, d: number) => number) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    const x = c.getContext('2d');
+    if (!x) return null;
+    const d = x.createImageData(N, N);
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const nx = (i / (N - 1)) * 2 - 1, ny = (j / (N - 1)) * 2 - 1;
+        const a = Math.min(1, Math.max(0, fn(nx, ny, Math.hypot(nx, ny))));
+        const k = (j * N + i) * 4;
+        d.data[k] = d.data[k + 1] = d.data[k + 2] = 255;
+        d.data[k + 3] = Math.round(a * 255);
+      }
+    }
+    x.putImageData(d, 0, 0);
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'));
+    return blob ? URL.createObjectURL(blob) : null;
+  };
+  const wob = (nx: number, ny: number) =>
+    (vnoise(nx * 2.2 + 5, ny * 2.2 + 5, 3) - 0.5) * 0.34 + (vnoise(nx * 5 + 9, ny * 5 + 9, 4) - 0.5) * 0.12;
+  const blob = await mk((nx, ny, d) => 1 - smooth(Math.min(1, Math.max(0, (d + wob(nx, ny) - 0.5) / 0.46))));
+  const ring = await mk((nx, ny, d) => {
+    const dd = d + wob(nx, ny) * 0.5;
+    const t = Math.abs(dd - 0.9) / 0.035;
+    return t >= 1 ? 0 : (1 - smooth(t)) * (0.75 + 0.25 * vnoise(nx * 6, ny * 6, 11));
+  });
+  return blob && ring ? { blob, ring } : null;
 }

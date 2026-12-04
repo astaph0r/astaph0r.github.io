@@ -1,0 +1,423 @@
+---
+/**
+ * Stage 06, "the memory": a frame from the strip expands to fill the screen.
+ * Opened by a `photos:open` event on document (dispatched by Photos.astro);
+ * closes back to the frame and dispatches `photos:closed`.
+ */
+---
+
+<dialog class="mem" aria-label="Photo" data-memory>
+  <div class="mem__bg" data-mem-bg></div>
+  <div class="mem__clip" data-mem-clip>
+    <div class="mem__fit" data-mem-fit>
+      <img class="mem__img" data-mem-img alt="" draggable="false" />
+    </div>
+  </div>
+  <div class="mem__leak" data-mem-fx aria-hidden="true"></div>
+  <div class="mem__vignette" data-mem-fx aria-hidden="true"></div>
+  <div class="mem__grain" data-mem-fx aria-hidden="true"></div>
+  <button type="button" class="mem__hit" data-mem-hit tabindex="-1" aria-hidden="true"></button>
+  <p class="mem__caption label" data-mem-caption></p>
+  <button type="button" class="mem__close label" data-mem-close aria-label="Close photo">
+    <span class="mem__esc">esc</span><span class="mem__x" aria-hidden="true">&times;</span>
+  </button>
+</dialog>
+
+<style>
+  .mem {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #f2efe9;
+    overflow: hidden;
+  }
+  .mem::backdrop {
+    background: transparent;
+  }
+  .mem__bg {
+    position: absolute;
+    inset: 0;
+    background: #0c0a08;
+    opacity: 0;
+  }
+  .mem__clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .mem__fit {
+    position: absolute;
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }
+  .mem__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+    transform-origin: 50% 50%;
+    will-change: transform;
+    user-select: none;
+  }
+  .mem__hit {
+    position: absolute;
+    inset: 0;
+    background: none;
+    border: 0;
+    cursor: zoom-out;
+  }
+  .mem__vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 55%, rgb(8 5 3 / 0.55) 100%);
+  }
+  .mem__leak {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    mix-blend-mode: screen;
+    background:
+      radial-gradient(ellipse 38% 70% at 100% 30%, rgb(255 120 60 / 0.9), transparent 70%),
+      radial-gradient(ellipse 22% 40% at 100% 62%, rgb(255 190 90 / 0.6), transparent 70%);
+  }
+  .mem__grain {
+    position: absolute;
+    inset: -64px;
+    pointer-events: none;
+    opacity: 0;
+    mix-blend-mode: overlay;
+    background-size: 220px 220px;
+  }
+  .mem__caption,
+  .mem__close {
+    position: absolute;
+    opacity: 0;
+    color: #f2efe9;
+    text-shadow: 0 1px 12px rgb(0 0 0 / 0.55);
+  }
+  .mem__caption {
+    left: max(1.25rem, env(safe-area-inset-left));
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+    right: 5rem;
+    margin: 0;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+  }
+  .mem__close {
+    top: max(0.5rem, env(safe-area-inset-top));
+    right: max(0.5rem, env(safe-area-inset-right));
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .mem__x {
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+  .mem__close:focus-visible {
+    outline: 1px solid #f2efe9;
+    outline-offset: -4px;
+  }
+  @media (max-width: 639px) {
+    .mem__esc {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mem__grain {
+      animation: mem-grain 2s steps(1) infinite;
+    }
+  }
+  @keyframes mem-grain {
+    0% { transform: translate(0, 0); }
+    16% { transform: translate(-23px, 17px); }
+    33% { transform: translate(19px, -31px); }
+    50% { transform: translate(-37px, -12px); }
+    66% { transform: translate(28px, 24px); }
+    83% { transform: translate(-9px, 38px); }
+  }
+</style>
+
+<script>
+  import { onPage, getLenis, gsap } from '../scripts/motion/core';
+
+  interface OpenDetail {
+    index: number;
+    rect: DOMRect;
+    src: string;
+    srcset?: string;
+    sizes?: string;
+    alt?: string;
+    film?: string;
+    place?: string;
+    year?: string | number;
+    code?: string;
+  }
+
+  /** One static noise tile, drawn once and reused as the grain texture. */
+  function noiseUrl() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 220;
+    const g = c.getContext('2d');
+    if (!g) return '';
+    const d = g.createImageData(220, 220);
+    for (let i = 0; i < d.data.length; i += 4) {
+      const v = 90 + Math.random() * 130;
+      d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
+      d.data[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  onPage((ctx) => {
+    const dlg = document.querySelector<HTMLDialogElement>('[data-memory]');
+    if (!dlg) return;
+    const q = <T extends HTMLElement>(s: string) => dlg.querySelector<T>(s)!;
+    const bg = q('[data-mem-bg]');
+    const clip = q('[data-mem-clip]');
+    const fit = q('[data-mem-fit]');
+    const img = q<HTMLImageElement>('[data-mem-img]');
+    const hit = q('[data-mem-hit]');
+    const caption = q('[data-mem-caption]');
+    const closeBtn = q('[data-mem-close]');
+    const fx = Array.from(dlg.querySelectorAll<HTMLElement>('[data-mem-fx]'));
+    const leak = q('.mem__leak');
+    const grain = q('.mem__grain');
+    const ui = [caption, closeBtn];
+    grain.style.backgroundImage = `url(${noiseUrl()})`;
+
+    const html = document.documentElement;
+    let state: 'closed' | 'opening' | 'open' | 'closing' = 'closed';
+    let current: OpenDetail | null = null;
+    let returnTo: HTMLElement | null = null;
+    let ar = 1.5;
+    let tl: gsap.core.Timeline | null = null;
+    let drift: gsap.core.Timeline | null = null;
+    let leakTween: gsap.core.Tween | null = null;
+    let prevPad = '';
+
+    const vw = () => window.innerWidth;
+    const vh = () => window.innerHeight;
+
+    /** Size and place the image box: cover, or contain when cover would crop too much (portrait phones). */
+    function layout() {
+      const W = vw();
+      const H = vh();
+      const cover = Math.max(W / ar, H) * 1; // height of the image box at cover
+      const contain = Math.min(W / ar, H);
+      const h = cover / contain > 1.6 ? contain : cover;
+      const w = h * ar;
+      Object.assign(fit.style, { width: `${w}px`, height: `${h}px`, left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px` });
+      return { w, h };
+    }
+
+    /** Transform + clip that make the image look exactly like a cover-fitted frame at `r`. */
+    function fromRect(r: DOMRect) {
+      const { w } = layout();
+      const w0 = Math.max(r.width, r.height * ar);
+      const s = w0 / w;
+      const x = r.left + r.width / 2 - vw() / 2;
+      const y = r.top + r.height / 2 - vh() / 2;
+      const top = Math.max(0, r.top);
+      const left = Math.max(0, r.left);
+      const right = Math.max(0, vw() - r.right);
+      const bottom = Math.max(0, vh() - r.bottom);
+      return { s, x, y, clip: `inset(${top}px ${right}px ${bottom}px ${left}px)` };
+    }
+
+    function lock() {
+      const sbw = window.innerWidth - html.clientWidth;
+      prevPad = html.style.paddingRight;
+      if (sbw > 0) html.style.paddingRight = `${sbw}px`;
+      html.style.overflow = 'hidden';
+      getLenis()?.stop();
+    }
+    function unlock() {
+      html.style.overflow = '';
+      html.style.paddingRight = prevPad;
+      getLenis()?.start();
+    }
+
+    function stopLife() {
+      drift?.kill();
+      leakTween?.kill();
+      drift = leakTween = null;
+    }
+
+    function startLife() {
+      if (!ctx.motion) return;
+      drift = gsap
+        .timeline({ repeat: -1, yoyo: true, defaults: { ease: 'sine.inOut', duration: 20 } })
+        .fromTo(img, { scale: 1.04, xPercent: -0.8, yPercent: 0.6 }, { scale: 1.08, xPercent: 0.8, yPercent: -0.6 });
+      leakTween = gsap.fromTo(leak, { opacity: 0.05 }, { opacity: 0.15, duration: 7, ease: 'sine.inOut', repeat: -1, yoyo: true });
+    }
+
+    function finishClose() {
+      stopLife();
+      tl?.kill();
+      tl = null;
+      if (dlg!.open) dlg!.close();
+      unlock();
+      const index = current?.index ?? 0;
+      state = 'closed';
+      current = null;
+      gsap.set([clip, fit, img, bg, caption, closeBtn, ...fx, dlg], { clearProps: 'all' });
+      if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+      returnTo = null;
+      document.dispatchEvent(new CustomEvent('photos:closed', { detail: { index } }));
+    }
+
+    function liveFrameRect(d: OpenDetail): DOMRect | null {
+      const frame = document.querySelectorAll<HTMLElement>('[data-photos] [data-frame-item]')[d.index];
+      if (!frame) return null;
+      let best: DOMRect | null = null;
+      frame.querySelectorAll('img').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && (!best || r.width * r.height > best.width * best.height)) best = r;
+      });
+      return best;
+    }
+
+    function requestClose() {
+      if (state === 'closing' || state === 'closed' || !current) return;
+      const wasOpening = state === 'opening';
+      state = 'closing';
+      tl?.kill();
+      stopLife();
+      const d = current;
+      let r: DOMRect | null = liveFrameRect(d) ?? d.rect;
+      const onScreen = r && r.bottom > 0 && r.top < vh() && r.right > 0 && r.left < vw() && r.width > 4;
+      if (!ctx.motion) {
+        tl = gsap.timeline({ onComplete: finishClose }).to(dlg, { opacity: 0, duration: 0.15, ease: 'none' });
+        return;
+      }
+      if (!onScreen || !r) {
+        tl = gsap
+          .timeline({ onComplete: finishClose })
+          .to([...ui, ...fx], { opacity: 0, duration: 0.3 }, 0)
+          .to([clip, bg], { opacity: 0, duration: 0.5, ease: 'power2.out' }, 0);
+        return;
+      }
+      const t = fromRect(r);
+      tl = gsap.timeline({ onComplete: finishClose, defaults: { duration: wasOpening ? 0.7 : 0.9, ease: 'power3.inOut' } });
+      tl.to([...ui, ...fx], { opacity: 0, duration: 0.3, ease: 'power1.out' }, 0)
+        .to(clip, { clipPath: t.clip }, 0)
+        .to(fit, { x: t.x, y: t.y, scale: t.s }, 0)
+        .to(img, { scale: 1, xPercent: 0, yPercent: 0 }, 0)
+        .to(bg, { opacity: 0, ease: 'power2.in' }, 0.1);
+    }
+
+    async function open(d: OpenDetail) {
+      if (state !== 'closed' || !d?.src) return;
+      state = 'opening';
+      current = d;
+      returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+      dlg!.setAttribute('aria-label', d.alt || 'Photo');
+      img.alt = d.alt || '';
+      img.sizes = d.sizes || '100vw';
+      if (d.srcset && !d.src.startsWith('blob:')) img.srcset = d.srcset;
+      else img.removeAttribute('srcset');
+      img.src = d.src;
+      try {
+        await Promise.race([img.decode(), new Promise((res) => setTimeout(res, 1500))]);
+      } catch {
+        /* decode failure: show whatever loads */
+      }
+      if (state !== 'opening') return;
+      if (img.naturalWidth && img.naturalHeight) ar = img.naturalWidth / img.naturalHeight;
+      else ar = d.rect.width / d.rect.height || 1.5;
+
+      caption.textContent = [d.code, '▸', [d.film, [d.place, d.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ')]
+        .filter(Boolean)
+        .join(' ');
+
+      lock();
+      dlg!.showModal();
+      layout();
+
+      if (!ctx.motion) {
+        gsap.set(clip, { clipPath: 'inset(0px)' });
+        gsap.set([...ui, ...fx, bg], { opacity: 1 });
+        gsap.set(leak, { opacity: 0.08 });
+        gsap.set(grain, { opacity: 0.1 });
+        tl = gsap.timeline({ onComplete: () => (state = 'open') }).fromTo(dlg, { opacity: 0 }, { opacity: 1, duration: 0.15, ease: 'none' });
+        return;
+      }
+
+      const s = fromRect(d.rect);
+      gsap.set(clip, { clipPath: s.clip });
+      gsap.set(fit, { x: s.x, y: s.y, scale: s.s });
+      gsap.set(bg, { opacity: 0 });
+      tl = gsap.timeline({
+        onComplete: () => {
+          state = 'open';
+          startLife();
+        },
+      });
+      tl.to(bg, { opacity: 1, duration: 1, ease: 'power2.out' }, 0)
+        .to(clip, { clipPath: 'inset(0px 0px 0px 0px)', duration: 1.2, ease: 'power3.inOut' }, 0)
+        .to(fit, { x: 0, y: 0, scale: 1, duration: 1.2, ease: 'power3.inOut' }, 0)
+        .to(img, { scale: 1.04, xPercent: -0.8, yPercent: 0.6, duration: 1.2, ease: 'power3.inOut' }, 0)
+        .to(vignetteAndGrain(), { opacity: 1, duration: 1, ease: 'power1.inOut' }, 0.7)
+        .to(leak, { opacity: 0.05, duration: 1.2, ease: 'power1.inOut' }, 0.7)
+        .to(grain, { opacity: 0.14, duration: 1, ease: 'power1.inOut' }, 0.7)
+        .to(ui, { opacity: 1, duration: 0.8, ease: 'power1.out', stagger: 0.12 }, 1.1);
+      // vignette uses full opacity; grain/leak override above (later tweens win)
+    }
+
+    function vignetteAndGrain() {
+      return q('.mem__vignette');
+    }
+
+    const onOpen = (e: Event) => void open((e as CustomEvent<OpenDetail>).detail);
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      requestClose();
+    };
+    const onResize = () => {
+      if (state !== 'open') return;
+      layout();
+    };
+    document.addEventListener('photos:open', onOpen);
+    dlg.addEventListener('cancel', onCancel);
+    hit.addEventListener('click', requestClose);
+    closeBtn.addEventListener('click', requestClose);
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      document.removeEventListener('photos:open', onOpen);
+      dlg.removeEventListener('cancel', onCancel);
+      hit.removeEventListener('click', requestClose);
+      closeBtn.removeEventListener('click', requestClose);
+      window.removeEventListener('resize', onResize);
+      stopLife();
+      tl?.kill();
+      if (state !== 'closed') {
+        state = 'closed';
+        if (dlg.open) dlg.close();
+        unlock();
+      }
+    };
+  });
+</script>

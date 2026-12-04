@@ -1,15 +1,17 @@
 ---
 /**
- * Photos as a real 35mm strip over a faded sepia collage.
+ * Photos as one continuous 35mm strip over a faded sepia collage.
  * Everything on the film is sized in `--mm` (35mm film: image 36x24mm, frame
- * pitch 38mm, perf pitch 4.75mm, 8 perfs per frame). The strip is cut into
- * pieces of three frames. The focused frame is the developed positive; the
- * rest show as orange-mask negatives. Each frame has a [data-develop] box
- * holding both layers, which is where the WebGL development shader mounts.
- * The strip rests, then ratchets one frame. Reduced motion: pieces wrap as
- * rows, every frame a positive.
- */
-import { Image } from 'astro:assets';
+ * pitch 38mm, perf pitch 4.75mm, 8 perfs per frame). The strip lies on the
+ * paper with a very slight natural wave and a soft shadow.
+ *
+ * Story ("bring a memory back to life"): stages 01-04 play once for the whole
+ * strip (blank film, the developer's first ripple, a negative emerging, the
+ * light table switching on), scrubbed by scroll at the start of the pin. Stage
+ * 05 plays per frame as it is focused: the negative dissolves into the print.
+ * Every still is precomputed ahead of time (src/scripts/film/develop.ts); the
+ * transitions only blend them. Reduced motion: the strip is static, positives.
+ */import { Image } from 'astro:assets';
 import FrameLabel from './FrameLabel.astro';
 import MarginNote from './MarginNote.astro';
 import { notes } from '../data/site';
@@ -69,17 +71,17 @@ const barcode = (i: number) => {
   return { w: +(x - 0.34).toFixed(2), svg: rects.join('') };
 };
 
-// Cut the roll into pieces of three frames, each laid down a little off true
-const PIECE = 3;
-const pieces = Array.from({ length: Math.ceil(photos.length / PIECE) }, (_, p) => {
-  const r = rng(p * 131 + 7);
-  const sign = (v: number) => (v < 0.5 ? -1 : 1);
-  return {
-    start: p * PIECE,
-    dy: +((0.6 + r() * 0.6) * sign(r())).toFixed(2), // mm
-    rot: +((0.1 + r() * 0.2) * sign(r())).toFixed(2), // deg
-  };
-});
+// A very slight natural wave: tilt stays within +-0.4deg, and each frame is
+// placed so its edge meets the previous one (it reads as one strip, not pieces)
+const rad = (d: number) => (d * Math.PI) / 180;
+const tilt = photos.map((_, i) => 0.22 * Math.sin(i * 0.9 + 0.6) + 0.16 * Math.sin(i * 0.37 + 2.1)); // deg
+const lift = (() => {
+  let y = 0;
+  const ys = tilt.map((t, i) => (y += i ? 19 * (Math.sin(rad(tilt[i - 1])) + Math.sin(rad(t))) : 0)); // mm
+  const mean = ys.reduce((a, v) => a + v, 0) / ys.length;
+  return ys.map((v) => +(v - mean).toFixed(3));
+})();
+const waveStyle = (i: number) => `--i:${i};--wy:${lift[i]};--wr:${tilt[i].toFixed(3)}deg`;
 
 // Faded sepia collage: two depth layers of small prints, scattered and overlapping
 const layerSpec = [
@@ -118,8 +120,8 @@ const collage = layerSpec.map((spec, li) => {
     </div>
   </div>
 
-  <!-- A cut 35mm strip over a faded collage. Desktop pins and ratchets one frame
-       at a time; mobile is a scroll-snap strip; reduced motion wraps the pieces as rows. -->
+  <!-- One 35mm strip over a faded collage. Desktop pins: the development intro scrubs with scroll,
+       then it ratchets one frame at a time. Mobile is a scroll-snap strip. Reduced motion: static. -->
   <div class="strip" data-strip>
     <div class="collage" aria-hidden="true" data-collage>
       {collage.map((layer) => (
@@ -153,92 +155,93 @@ const collage = layerSpec.map((spec, li) => {
       ))}
     </div>
 
-    <div class="strip__viewport" data-strip-viewport role="region" aria-label="Photo strip, use left and right arrow keys to step through frames" aria-roledescription="carousel">
+    <div class="strip__viewport" data-strip-viewport role="region" aria-label="Photo strip, use left and right arrow keys to step through frames, Enter to enlarge" aria-roledescription="carousel">
       <div class="strip__track" data-strip-track>
-        {pieces.map((piece) => (
-          <div class="piece" style={`--dy:${piece.dy};--rot:${piece.rot}deg`} data-piece>
-            {photos.slice(piece.start, piece.start + PIECE).map((photo, k) => {
-              const i = piece.start + k;
-              const n = i + 1;
-              const img = photoImage(photo);
-              const bc = barcode(i);
-              const label = stockLabel(photo.film);
-              return (
-                <figure
-                  class:list={['frame', { 'is-developed': i === 0 }]}
-                  data-frame-item
-                  data-frame={`${pad(n)}A`}
-                  data-film={photo.film}
-                  data-sleeve={`${pad(n)}A \u25B8 ${photo.film} \u00B7 ${photo.place} ${photo.year}`}
-                >
-                  <!-- Edge print, top: frame number, DX barcode, half-frame number -->
-                  <div class="edge edge--top" aria-hidden="true">
-                    <span class="edge__num edge__num--a">{n}</span>
-                    <svg
-                      class="edge__bars"
-                      viewBox={`0 0 ${bc.w} 1.3`}
-                      style={`width:calc(${bc.w} * var(--mm));height:calc(1.3 * var(--mm))`}
-                      fill="currentColor"
-                      set:html={bc.svg}
-                    />
-                    <span class="edge__num edge__num--b">&#9656;{n}A</span>
-                  </div>
-                  <!-- Edge print, bottom: stock name, repeated -->
-                  <div class="edge edge--bottom" aria-hidden="true">
-                    <span>{label}</span>
-                    <span>&#9656; {label}</span>
-                  </div>
+        <div class="film" data-film>
+          <div class="film__glow" aria-hidden="true"></div>
+          <div class="film__shadow" aria-hidden="true"></div>
+          {photos.map((photo, i) => {
+            const n = i + 1;
+            const img = photoImage(photo);
+            const bc = barcode(i);
+            const label = stockLabel(photo.film);
+            return (
+              <figure
+                class="frame"
+                data-frame-item
+                data-frame={`${pad(n)}A`}
+                data-film={photo.film}
+                data-place={photo.place}
+                data-year={photo.year}
+                data-sleeve={`${pad(n)}A \u25B8 ${photo.film} \u00B7 ${photo.place} ${photo.year}`}
+                style={waveStyle(i)}
+              >
+                <!-- Edge print, top: frame number, DX barcode, half-frame number -->
+                <div class="edge edge--top" aria-hidden="true">
+                  <span class="edge__num edge__num--a">{n}</span>
+                  <svg
+                    class="edge__bars"
+                    viewBox={`0 0 ${bc.w} 1.3`}
+                    style={`width:calc(${bc.w} * var(--mm));height:calc(1.3 * var(--mm))`}
+                    fill="currentColor"
+                    set:html={bc.svg}
+                  />
+                  <span class="edge__num edge__num--b">&#9656;{n}A</span>
+                </div>
+                <!-- Edge print, bottom: stock name, repeated -->
+                <div class="edge edge--bottom" aria-hidden="true">
+                  <span>{label}</span>
+                  <span>&#9656; {label}</span>
+                </div>
 
-                  <!-- Step 2 mounts the development canvas in [data-develop];
-                       both layers live here and .is-developed on the frame picks one. -->
-                  <div class="frame__develop" data-develop>
-                    {(['neg', 'pos'] as const).map((kind) => {
-                      const alt = kind === 'pos' ? photo.alt : '';
-                      return (
-                        <div class={`dev dev--${kind}`} aria-hidden={kind === 'neg' ? 'true' : undefined}>
-                          <div class={kind === 'neg' ? 'dev__inv' : 'dev__same'}>
-                            {img ? (
-                              <Image
-                                src={img}
-                                alt={alt}
-                                widths={[480, 800, 1200]}
-                                sizes="(min-width: 768px) 38vw, 70vw"
-                                class="film-img dev__img"
-                                data-stock={stockFor(photo.film)}
-                                draggable="false"
-                              />
-                            ) : photo.unsplash ? (
-                              <img
-                                src={unsplashUrl(photo.unsplash, 'landscape', 900)}
-                                srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
-                                sizes="(min-width: 768px) 38vw, 70vw"
-                                alt={alt}
-                                loading="lazy"
-                                decoding="async"
-                                crossorigin="anonymous"
-                                class="film-img dev__img"
-                                data-stock={stockFor(photo.film)}
-                                draggable="false"
-                              />
-                            ) : (
-                              <div class="frame__placeholder dev__img" style={tint(photo, n)} role={kind === 'pos' ? 'img' : undefined} aria-label={kind === 'pos' ? `Frame ${n}, photo to come` : undefined}>
-                                <span class="label">Undeveloped</span>
-                              </div>
-                            )}
-                          </div>
-                          {kind === 'neg' && <span class="dev__mask"></span>}
-                        </div>
-                      );
-                    })}
+                <!-- The image window. Layers, bottom to top: the positive source (CSS-filtered,
+                     shown only as a fallback), blank film base, the exposed group (latent,
+                     negative, light-table negative: stills added by script), the developer
+                     ripple ring, then a canvas that dissolves the baked print in. -->
+                <div class="frame__develop" data-develop>
+                  <div class="dev dev--pos">
+                    {img ? (
+                      <Image
+                        src={img}
+                        alt={photo.alt}
+                        widths={[480, 800, 1200]}
+                        sizes="(min-width: 768px) 38vw, 70vw"
+                        class="film-img dev__img"
+                        data-stock={stockFor(photo.film)}
+                        draggable="false"
+                      />
+                    ) : photo.unsplash ? (
+                      <img
+                        src={unsplashUrl(photo.unsplash, 'landscape', 900)}
+                        srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
+                        sizes="(min-width: 768px) 38vw, 70vw"
+                        alt={photo.alt}
+                        loading="lazy"
+                        decoding="async"
+                        crossorigin="anonymous"
+                        class="film-img dev__img"
+                        data-stock={stockFor(photo.film)}
+                        draggable="false"
+                      />
+                    ) : (
+                      <div class="frame__placeholder dev__img" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
+                        <span class="label">Undeveloped</span>
+                      </div>
+                    )}
                   </div>
-                  <figcaption class="frame__caption label">
-                    <span class="frame__code">{pad(n)}A</span> &#9656; {photo.film} &middot; {photo.place} {photo.year}
-                  </figcaption>
-                </figure>
-              );
-            })}
-          </div>
-        ))}
+                  <div class="lyr lyr--blank" aria-hidden="true"></div>
+                  <div class="dev__group" data-exposed aria-hidden="true"></div>
+                  <span class="dev__ring" aria-hidden="true"></span>
+                </div>
+                <button type="button" class="frame__hit" data-open aria-label={`Enlarge frame ${n}: ${photo.alt}`}></button>
+                <figcaption class="frame__caption label">
+                  <span class="frame__code">{pad(n)}A</span> &#9656; {photo.film} &middot; {photo.place} {photo.year}
+                </figcaption>
+              </figure>
+            );
+          })}
+          <div class="film__sheen" aria-hidden="true"></div>
+        </div>
       </div>
     </div>
 
@@ -247,17 +250,27 @@ const collage = layerSpec.map((spec, li) => {
         {`${pad(1)}A \u25B8 ${photos[0].film} \u00B7 ${photos[0].place} ${photos[0].year}`}
       </p>
       <p class="strip__counter label"><span data-strip-count>01</span> / {pad(photos.length)}</p>
+      <p class="strip__hint label"><span class="hint-hover">click to enlarge</span><span class="hint-touch">tap to enlarge</span></p>
     </div>
   </div>
 </section>
 
 <style>
-  /* The film is literal colours in every theme: a black base, cream perfs, amber print. */
+  /* The film is literal colours in every theme: a base that is nearly black, cream perfs, amber print. */
   .strip {
     --amber: #e9a23b;
     --base: #0e0c0b;
-    /* default (reduced motion): pieces wrap as rows, sized to the container */
-    --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 40));
+    /* default (reduced motion): one static strip that scrolls sideways */
+    --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 44));
+    /* intro state, written by script (stages 01-04) */
+    --a-lat: 0;
+    --a-neg: 0;
+    --a-glow: 0;
+    --rr: 0px;
+    --ring: 0;
+    --glow: 0;
+    --sheen: 0;
+    --sheen-a: 0;
     position: relative;
     isolation: isolate;
     margin-top: 3rem;
@@ -268,47 +281,82 @@ const collage = layerSpec.map((spec, li) => {
   }
   @media (min-width: 768px) {
     .strip {
-      --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 118));
+      --mm: min(10px, calc((100vw - 2 * var(--spacing-gutter)) / 60));
     }
   }
   .strip__viewport {
     position: relative;
     z-index: 1;
+    overflow-x: auto;
+    padding-bottom: 2.6rem;
   }
   .strip__track {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(3 * var(--mm)) calc(1.5 * var(--mm));
+    position: relative;
+    width: max-content;
   }
   .strip__meta {
     display: none;
   }
 
-  /* ---- Cut pieces ---- */
-  .piece {
+  /* ---- One continuous strip ---- */
+  .film {
     position: relative;
     display: flex;
-    flex-wrap: wrap;
-    flex: none;
-    max-width: 100%;
-    gap: calc(1.5 * var(--mm));
-    transform: translateY(calc(var(--dy) * var(--mm))) rotate(var(--rot));
-    filter: drop-shadow(0 calc(0.4 * var(--mm)) calc(0.9 * var(--mm)) rgb(30 18 8 / 0.35));
+    width: max-content;
   }
-  @media (min-width: 768px) {
-    .piece {
-      flex-wrap: nowrap;
-      gap: 0; /* frames butt up inside a piece */
-    }
+  /* each frame lies on the strip's slight wave; --wy / --wr come from the frontmatter */
+  .frame {
+    flex: none;
+    width: calc(38 * var(--mm));
+    height: calc(35 * var(--mm));
+    transform: translateY(calc(var(--wy) * var(--mm))) rotate(var(--wr));
+  }
+  /* one soft shadow for the whole strip (blurred, so the wave's tiny offsets do not show) */
+  .film__shadow {
+    position: absolute;
+    inset: calc(0.4 * var(--mm)) 0;
+    border-radius: calc(0.3 * var(--mm));
+    box-shadow:
+      0 calc(0.5 * var(--mm)) calc(1.3 * var(--mm)) rgb(30 18 8 / 0.28),
+      0 calc(1.6 * var(--mm)) calc(3.6 * var(--mm)) rgb(30 18 8 / 0.2);
+    pointer-events: none;
+  }
+  /* Stage 04: the light table. A warm halo around the strip, and the translucent base glows through. */
+  .film__glow {
+    position: absolute;
+    inset: calc(0.6 * var(--mm)) 0;
+    border-radius: calc(0.5 * var(--mm));
+    background: rgb(255 176 96 / 0.4);
+    box-shadow:
+      0 0 calc(4 * var(--mm)) calc(0.8 * var(--mm)) rgb(255 172 84 / 0.55),
+      0 0 calc(20 * var(--mm)) calc(6 * var(--mm)) rgb(255 150 60 / 0.3);
+    opacity: var(--glow);
+    pointer-events: none;
+  }
+  /* Stage 01: light catches the top edge and perforations, sliding along with scroll */
+  .film__sheen {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    width: calc(46 * var(--mm));
+    height: calc(7.2 * var(--mm));
+    background: linear-gradient(90deg, transparent, rgb(255 242 222 / 0.6) 48%, rgb(255 236 210 / 0.35) 56%, transparent);
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 16%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0, #000 16%, transparent 100%);
+    transform: translateX(calc((var(--sheen) * 120 - 24) * var(--mm)));
+    opacity: var(--sheen-a);
+    pointer-events: none;
+  }
+  :global(.strip.is-settled) .film__sheen {
+    display: none;
   }
 
   .frame {
     position: relative;
-    flex: none;
     margin: 0;
-    width: calc(38 * var(--mm));
-    height: calc(35 * var(--mm));
-    background: linear-gradient(180deg, #141110, var(--base) 18%, var(--base) 82%, #141110);
+    /* film base is translucent: the light table (and a hint of the collage) shows through */
+    background: linear-gradient(180deg, rgb(21 17 16 / 0.88), rgb(14 12 11 / 0.86) 18%, rgb(14 12 11 / 0.86) 82%, rgb(21 17 16 / 0.88));
     user-select: none;
     -webkit-user-select: none;
   }
@@ -346,7 +394,6 @@ const collage = layerSpec.map((spec, li) => {
     white-space: nowrap;
     opacity: 0.88;
     text-shadow: 0 0 calc(0.3 * var(--mm)) rgb(233 162 59 / 0.55);
-    filter: blur(0.25px);
     pointer-events: none;
   }
   .edge--top {
@@ -359,7 +406,6 @@ const collage = layerSpec.map((spec, li) => {
   .edge__bars {
     position: absolute;
     left: calc(7.4 * var(--mm));
-    filter: drop-shadow(0 0 calc(0.25 * var(--mm)) rgb(233 162 59 / 0.5));
   }
   .edge__num--b {
     position: absolute;
@@ -375,15 +421,31 @@ const collage = layerSpec.map((spec, li) => {
     height: calc(24 * var(--mm));
     overflow: hidden;
     border-radius: calc(0.25 * var(--mm));
-    background: #1b1512;
   }
-  .dev {
+  .frame__hit {
     position: absolute;
-    inset: 0;
-    isolation: isolate;
+    left: calc(1 * var(--mm));
+    top: calc(5.5 * var(--mm));
+    z-index: 6;
+    width: calc(36 * var(--mm));
+    height: calc(24 * var(--mm));
+    padding: 0;
+    border: 0;
+    border-radius: calc(0.25 * var(--mm));
+    background: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
-  .dev__inv,
-  .dev__same {
+  .frame__hit:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: calc(0.5 * var(--mm));
+  }
+  :global(html.motion) .frame.is-focus .frame__hit {
+    cursor: zoom-in;
+  }
+
+  /* ---- Layers in the window ---- */
+  .dev {
     position: absolute;
     inset: 0;
   }
@@ -393,48 +455,23 @@ const collage = layerSpec.map((spec, li) => {
     height: 100%;
     object-fit: cover;
   }
-  /* C-41 negative: inverted image under the orange base (multiply).
-     Once the shader has baked a physical negative, the CSS invert and mask step aside. */
-  .dev__inv {
-    filter: invert(1) brightness(1.25) contrast(0.82);
-  }
-  .dev--neg.is-baked .dev__inv {
-    filter: none;
-  }
-  /* the baked negative is already the negative: the stock's print filter must not touch it */
-  .dev--neg.is-baked .dev__img {
-    filter: none !important;
-  }
-  .dev--neg.is-baked .dev__mask {
-    display: none;
-  }
-  /* Hand-off from the development canvas: no fade, the positive is already identical */
-  :global(html.motion) .frame.is-handoff .dev--pos {
-    transition: none;
-  }
-  .dev__mask {
-    position: absolute;
-    inset: 0;
-    background: rgb(220 140 105);
-    mix-blend-mode: multiply;
-    pointer-events: none;
-  }
   .frame__placeholder {
     display: flex;
     align-items: flex-end;
     padding: 0.75rem;
     color: rgb(255 255 255 / 0.8);
   }
-  /* Developed: the positive layer fades in over the negative */
+  /* The CSS-filtered positive is the source for baking and the fallback; with motion it stays out of sight */
   .dev--pos {
-    opacity: 1;
-    transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  :global(html.motion) .dev--pos {
+    z-index: 1;
     opacity: 0;
+    transition: opacity 0.6s ease-in-out;
   }
-  :global(html.motion) .frame.is-developed .dev--pos {
+  :global(html:not(.motion)) .dev--pos,
+  .frame.is-fallback .dev--pos,
+  :global(.strip[data-fallback]) .dev--pos {
     opacity: 1;
+    z-index: 5;
   }
   /* Negative mode inverts every .film-img page-wide; the film keeps its own stocks */
   :global(:root[data-mode='negative']) .strip .film-img[data-stock='portra400'] { filter: url(#film-portra400) !important; }
@@ -442,9 +479,105 @@ const collage = layerSpec.map((spec, li) => {
   :global(:root[data-mode='negative']) .strip .film-img[data-stock='ektar100'] { filter: url(#film-ektar100) !important; }
   :global(:root[data-mode='negative']) .strip .film-img[data-stock='trix400'] { filter: url(#film-trix400) !important; }
   :global(:root[data-mode='negative']) .strip .film-img[data-stock='cinestill800t'] { filter: url(#film-cinestill800t) !important; }
-  /* The negative layer is only ever seen while motion is on */
-  :global(html:not(.motion)) .dev--neg {
+
+  /* Stage 01: unexposed base, deep brown-black, a little translucent, with faint fine grain */
+  .lyr--blank {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: rgb(21 14 11 / 0.9);
+  }
+  .lyr--blank::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--grain-url, none) 0 0 / calc(160px / var(--dpr, 1)) calc(160px / var(--dpr, 1));
+    opacity: 0.22;
+  }
+  :global(html:not(.motion)) .lyr--blank,
+  :global(html:not(.motion)) .dev__group,
+  :global(html:not(.motion)) .dev__ring {
     display: none;
+  }
+
+  /* Stills added by script. The group is masked by the developer's ripple while it spreads. */
+  .dev__group {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    opacity: 0;
+    transition: opacity 0.9s ease-in-out;
+  }
+  .frame.is-ready .dev__group {
+    opacity: 1;
+  }
+  :global(.strip:not(.is-rippled)) .dev__group {
+    -webkit-mask-image: var(--blob);
+    mask-image: var(--blob);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: calc(var(--rr) * 2) calc(var(--rr) * 2);
+    mask-size: calc(var(--rr) * 2) calc(var(--rr) * 2);
+    -webkit-mask-position: calc(var(--cx) - var(--rr)) calc(var(--cy) - var(--rr));
+    mask-position: calc(var(--cx) - var(--rr)) calc(var(--cy) - var(--rr));
+  }
+  /* the drop lands near the focused (first) frame; every frame knows its own distance from it */
+  .frame {
+    --cx: calc((14.5 - 38 * var(--i)) * var(--mm));
+    --cy: calc(13.5 * var(--mm));
+  }
+  :global(.group-lyr) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  :global(.group-lyr--latent) {
+    opacity: var(--a-lat);
+  }
+  :global(.group-lyr--neg) {
+    opacity: var(--a-neg);
+  }
+  :global(.group-lyr--glow) {
+    opacity: var(--a-glow);
+  }
+  :global(.strip.is-settled .group-lyr--latent),
+  :global(.strip.is-settled .group-lyr--neg) {
+    visibility: hidden;
+  }
+
+  /* Stage 02: faint concentric rings riding the ripple */
+  .dev__ring {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: rgb(255 228 196);
+    opacity: var(--ring);
+    pointer-events: none;
+    -webkit-mask-image: var(--ringimg), var(--ringimg);
+    mask-image: var(--ringimg), var(--ringimg);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: calc(var(--rr) * 2) calc(var(--rr) * 2), calc(var(--rr) * 1.3) calc(var(--rr) * 1.3);
+    mask-size: calc(var(--rr) * 2) calc(var(--rr) * 2), calc(var(--rr) * 1.3) calc(var(--rr) * 1.3);
+    -webkit-mask-position: calc(var(--cx) - var(--rr)) calc(var(--cy) - var(--rr)), calc(var(--cx) - var(--rr) * 0.65) calc(var(--cy) - var(--rr) * 0.65);
+    mask-position: calc(var(--cx) - var(--rr)) calc(var(--cy) - var(--rr)), calc(var(--cx) - var(--rr) * 0.65) calc(var(--cy) - var(--rr) * 0.65);
+  }
+  :global(.strip.is-rippled) .dev__ring {
+    display: none;
+  }
+  /* Stage 05: the baked print, dissolved in on a canvas */
+  :global(.lyr--print) {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    height: 100%;
+    display: block;
+    opacity: 0;
+    pointer-events: none;
   }
 
   /* Per-frame caption: for screen readers; visible under each frame without motion */
@@ -475,8 +608,30 @@ const collage = layerSpec.map((spec, li) => {
     margin-left: calc(0.65 * var(--mm));
     background: var(--color-paper);
   }
-  :global(html:not(.motion)) .piece {
-    margin-bottom: 1.6rem;
+  :global(html:not(.motion)) .strip__meta {
+    display: flex;
+    justify-content: center;
+    padding-top: 0.5rem;
+  }
+  :global(html:not(.motion)) .strip__sleeve,
+  :global(html:not(.motion)) .strip__counter {
+    display: none;
+  }
+  :global(html:not(.motion)) .strip__meta p {
+    margin: 0;
+    padding: 0.15rem 0.5rem;
+    background: var(--color-paper);
+  }
+  .strip__hint .hint-touch {
+    display: none;
+  }
+  @media (hover: none) {
+    .strip__hint .hint-hover {
+      display: none;
+    }
+    .strip__hint .hint-touch {
+      display: inline;
+    }
   }
 
   /* ---- Collage: faded sepia prints behind the film ---- */
@@ -537,16 +692,15 @@ const collage = layerSpec.map((spec, li) => {
   :global(html.motion) .strip__viewport::-webkit-scrollbar {
     display: none;
   }
-  :global(html.motion) .strip__track {
-    flex-wrap: nowrap;
-    gap: calc(1.5 * var(--mm));
-    width: max-content;
-    position: relative;
-    padding-inline: calc(50% - 19 * var(--mm));
+  /* the scroll-snap viewport clips, so the mobile glow stays within its padding */
+  :global(html.motion) .film__glow {
+    box-shadow:
+      0 0 calc(2.2 * var(--mm)) calc(0.3 * var(--mm)) rgb(255 172 84 / 0.5),
+      0 0 calc(2.8 * var(--mm)) calc(0.6 * var(--mm)) rgb(255 150 60 / 0.22);
   }
-  :global(html.motion) .piece {
-    flex-wrap: nowrap;
-    gap: 0;
+  :global(html.motion) .strip__track {
+    padding-inline: calc(50vw - 19 * var(--mm));
+    box-sizing: content-box;
   }
   :global(html.motion) .frame {
     scroll-snap-align: center;
@@ -612,6 +766,11 @@ const collage = layerSpec.map((spec, li) => {
     :global(html.motion) .frame {
       scroll-snap-align: none;
     }
+    :global(html.motion) .film__glow {
+      box-shadow:
+        0 0 calc(4 * var(--mm)) calc(0.8 * var(--mm)) rgb(255 172 84 / 0.55),
+        0 0 calc(20 * var(--mm)) calc(6 * var(--mm)) rgb(255 150 60 / 0.3);
+    }
     :global(html.motion) .collage {
       -webkit-mask-image: none;
       mask-image: none;
@@ -634,81 +793,463 @@ const collage = layerSpec.map((spec, li) => {
   }
 </style>
 
+
 <script>
   import { gsap, ScrollTrigger, onPage, getLenis } from '../scripts/motion/core';
-  import { isTyping } from '../scripts/film/state';
-  import { createDeveloper } from '../scripts/film/develop';
+  import { getSettings, isTyping, subscribe } from '../scripts/film/state';
+  import { stockFor } from '../scripts/film/model';
+  import { createRenderer, idle, makeGrainTile, makeRippleAssets, MASK_STEPS, printKey, type FrameStills } from '../scripts/film/develop';
 
   const ADVANCE = { duration: 0.42, ease: 'power4.out' }; // fast attack, like a lever
   const DRAG_PX = 48;
   const DRIFT = { far: 0.12, near: 0.26 }; // collage travel as a fraction of the strip's travel
+  const INTRO_VH = 1.6; // extra pin length for stages 01-04, in viewports
+  const FRAME_VH = 0.6; // pin length per frame
+  const INTRO_MS = 3500; // mobile: stages 01-04 as a timed sequence
+  const REVEAL_MS = 2800; // stage 05, negative to print
+  const LEAVE_S = 0.8; // quiet fade back to the negative
 
   const pad = (n: number) => String(n).padStart(2, '0');
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  const sstep = (a: number, b: number, x: number) => {
+    const t = clamp01((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  const easeInOut = (u: number) => 0.5 - 0.5 * Math.cos(Math.PI * u);
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  function waitForImage(img: HTMLImageElement): Promise<boolean> {
+    const ok = () => img.complete && img.naturalWidth > 0;
+    if (ok()) return Promise.resolve(true);
+    img.loading = 'eager';
+    return new Promise((resolve) => {
+      const done = () => resolve(ok());
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+      setTimeout(done, 6000);
+    });
+  }
+
+  interface Dissolve {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    /** linear progress 0..1 of this frame's stage 05 */
+    u: number;
+    on: boolean;
+    timer: number;
+  }
 
   onPage(({ motion }) => {
     const section = document.querySelector<HTMLElement>('[data-photos]');
     const stage = section?.querySelector<HTMLElement>('[data-strip]');
     const viewport = section?.querySelector<HTMLElement>('[data-strip-viewport]');
     const track = section?.querySelector<HTMLElement>('[data-strip-track]');
+    const film = section?.querySelector<HTMLElement>('[data-film]');
     const countEl = section?.querySelector<HTMLElement>('[data-strip-count]');
     const sleeveEl = section?.querySelector<HTMLElement>('[data-strip-sleeve]');
-    if (!motion || !section || !stage || !viewport || !track) return; // reduced motion: static rows, all positives
-    const frames = Array.from(track.querySelectorAll<HTMLElement>('[data-frame-item]'));
+    if (!section || !stage || !viewport || !track || !film) return;
+    const frames = Array.from(film.querySelectorAll<HTMLElement>('[data-frame-item]'));
     const layers = Array.from(section.querySelectorAll<HTMLElement>('[data-collage-layer]'));
     const total = frames.length;
-    if (total < 2) return;
-
-    // One developer (one WebGL context) for the page. ?develop=<0..1> freezes the focused frame at that t.
-    const dev = createDeveloper();
-    const debug = parseFloat(new URLSearchParams(location.search).get('develop') ?? '');
-    const freezeAt = Number.isFinite(debug) ? Math.min(1, Math.max(0, debug)) : undefined;
-    frames.forEach((f) => f.classList.remove('is-developed')); // every frame starts as a negative
+    if (total < 1) return;
+    const hits = frames.map((f) => f.querySelector<HTMLButtonElement>('[data-open]')!);
+    const windows = frames.map((f) => f.querySelector<HTMLElement>('[data-develop]')!);
+    const srcImgs = frames.map((f) => f.querySelector<HTMLImageElement>('.dev--pos img'));
+    const stills = new Map<number, FrameStills>();
 
     let index = 0;
-    /** Develop the focused frame on screen; it becomes the CSS positive when done (or at once as a fallback). */
-    const develop = (i: number) => {
-      if (i !== index) return;
+    let viewOpen = false; // the full-screen memory view is showing
+    let dragged = false;
+    let dead = false;
+
+    // ---- Stage 06 hook (all modes): hand the focused frame to the full-screen view ----
+    const openFrame = (i: number) => {
       const f = frames[i];
-      dev.develop(f, { t: freezeAt, onDone: () => i === index && f.classList.add('is-developed') });
+      const img = srcImgs[i];
+      const s = stills.get(i);
+      const rect = windows[i].getBoundingClientRect();
+      viewOpen = true;
+      document.dispatchEvent(
+        new CustomEvent('photos:open', {
+          detail: {
+            index: i,
+            rect,
+            src: s?.positive ?? img?.currentSrc ?? img?.src ?? '',
+            srcset: s ? '' : (img?.srcset ?? ''),
+            sizes: s ? '' : (img?.sizes ?? ''),
+            alt: img?.alt ?? '',
+            film: f.dataset.film,
+            place: f.dataset.place,
+            year: f.dataset.year,
+            code: f.dataset.frame,
+          },
+        }),
+      );
+    };
+    let onHit: (i: number) => void = openFrame;
+    const hitHandlers = hits.map((h, i) => {
+      const fn = () => {
+        if (!dragged) onHit(i);
+      };
+      h.addEventListener('click', fn);
+      return fn;
+    });
+    const onClosed = (e: Event) => {
+      viewOpen = false;
+      const i = (e as CustomEvent<{ index: number }>).detail?.index;
+      if (typeof i === 'number') hits[i]?.focus({ preventScroll: true });
+    };
+    document.addEventListener('photos:closed', onClosed);
+    const disposeHooks = () => {
+      document.removeEventListener('photos:closed', onClosed);
+      hits.forEach((h, i) => h.removeEventListener('click', hitHandlers[i]));
     };
 
-    // Better negatives: bake each frame's shader negative on idle, one at a time
-    let bakeTimer = 0;
-    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
-    const queue = frames.slice();
-    const bakeNext = () => {
-      bakeTimer = 0;
-      if (!queue.length || !dev.supported) return;
-      if (dev.busy) {
-        bakeTimer = window.setTimeout(bakeNext, 400);
+    if (!motion) return disposeHooks; // reduced motion: a static strip of positives, enlarge still works
+
+    // ---- Darkroom (offline renderer) ----
+    const rend = createRenderer();
+    const qp = new URLSearchParams(location.search);
+    const dp = parseFloat(qp.get('develop') ?? '');
+    const rp = parseFloat(qp.get('reveal') ?? '');
+    const frozenIntro = Number.isFinite(dp) ? clamp01(dp) : Number.isFinite(rp) ? 1 : undefined;
+    const frozenReveal = Number.isFinite(rp) && !Number.isFinite(dp) ? clamp01(rp) : undefined;
+    let fallback = typeof createImageBitmap !== 'function' || !rend.warm();
+    if (fallback) stage.dataset.fallback = '';
+    stage.style.setProperty('--dpr', String(Math.min(window.devicePixelRatio || 1, 2)));
+    frames.forEach((f, i) => {
+      f.classList.remove('is-ready', 'is-fallback');
+      f.classList.toggle('is-focus', i === 0);
+      hits[i].tabIndex = i === 0 ? 0 : -1;
+    });
+
+    const assetUrls: string[] = [];
+    if (!fallback) {
+      Promise.all([makeGrainTile(), makeRippleAssets()]).then(([grain, rip]) => {
+        if (dead) return;
+        if (grain) {
+          assetUrls.push(grain);
+          stage.style.setProperty('--grain-url', `url(${grain})`);
+        }
+        if (rip) {
+          assetUrls.push(rip.blob, rip.ring);
+          stage.style.setProperty('--blob', `url(${rip.blob})`);
+          stage.style.setProperty('--ringimg', `url(${rip.ring})`);
+        }
+      });
+    }
+
+    // ---- Stages 01-04, once for the whole strip ----
+    let P = 0;
+    let introDone = false;
+    let tweening = false; // a ratchet or a snap is in motion: no reveal starts
+    const written: Record<string, string> = {};
+    const setVar = (k: string, v: string) => {
+      if (written[k] === v) return;
+      written[k] = v;
+      stage.style.setProperty(k, v);
+    };
+    const paintIntro = (p: number) => {
+      const rr = easeOutCubic(clamp01((p - 0.04) / 0.32)) * stage.clientWidth * 0.85;
+      setVar('--rr', `${rr.toFixed(1)}px`);
+      setVar('--ring', (0.24 * sstep(0.07, 0.15, p) * (1 - sstep(0.26, 0.38, p))).toFixed(3));
+      // latent: so faint at first that you are not sure anything happened
+      setVar('--a-lat', (0.6 * Math.pow(sstep(0.08, 0.34, p), 2.4) * (1 - sstep(0.4, 0.54, p))).toFixed(3));
+      setVar('--a-neg', sstep(0.3, 0.56, p).toFixed(3));
+      setVar('--a-glow', sstep(0.56, 0.9, p).toFixed(3));
+      setVar('--glow', sstep(0.52, 0.92, p).toFixed(3));
+      setVar('--sheen', clamp01(p / 0.55).toFixed(3));
+      setVar('--sheen-a', (0.95 * (1 - sstep(0.3, 0.55, p))).toFixed(3));
+      stage.classList.toggle('is-rippled', p >= 0.4);
+      stage.classList.toggle('is-settled', p >= 0.9);
+    };
+    const easeOutCubic = (u: number) => 1 - Math.pow(1 - u, 3);
+    const setIntro = (p: number) => {
+      if (frozenIntro !== undefined && p !== frozenIntro) return;
+      P = clamp01(p);
+      paintIntro(P);
+      const done = P >= 0.999;
+      if (done !== introDone && (done || P < 0.97)) {
+        introDone = done;
+        syncReveal();
+      }
+    };
+
+    // ---- Stage 05, per frame: a noise-threshold dissolve from the cached print ----
+    const dis = new Map<number, Dissolve>();
+    let scratch: HTMLCanvasElement | null = null;
+    let run: { i: number; raf: number; t0: number; u0: number } | null = null;
+
+    const ensure = (i: number, s: FrameStills): Dissolve => {
+      let d = dis.get(i);
+      if (d) return d;
+      const canvas = document.createElement('canvas');
+      canvas.className = 'lyr--print';
+      canvas.width = s.w;
+      canvas.height = s.h;
+      canvas.setAttribute('aria-hidden', 'true');
+      windows[i].appendChild(canvas);
+      d = { canvas, ctx: canvas.getContext('2d')!, u: 0, on: false, timer: 0 };
+      dis.set(i, d);
+      return d;
+    };
+    const paint = (i: number, u: number) => {
+      const s = stills.get(i);
+      const d = dis.get(i);
+      if (!s || !d) return;
+      const { ctx } = d;
+      const { w, h } = s;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(s.bitmap, 0, 0, w, h);
+      if (u >= 1) return;
+      const t = easeInOut(u);
+      const at = t * (MASK_STEPS - 1);
+      const a = Math.min(MASK_STEPS - 2, Math.floor(at));
+      const f = at - a;
+      const m0 = s.masks[a];
+      if (!scratch) scratch = document.createElement('canvas');
+      if (scratch.width !== m0.width || scratch.height !== m0.height) {
+        scratch.width = m0.width;
+        scratch.height = m0.height;
+      }
+      const sx = scratch.getContext('2d')!;
+      sx.globalCompositeOperation = 'source-over';
+      sx.clearRect(0, 0, scratch.width, scratch.height);
+      sx.globalCompositeOperation = 'lighter';
+      sx.globalAlpha = 1 - f;
+      sx.drawImage(m0, 0, 0);
+      sx.globalAlpha = f;
+      sx.drawImage(s.masks[a + 1], 0, 0);
+      sx.globalAlpha = 1;
+      // the noise field drifts a little as it goes: the edge flows
+      const S = 1.12;
+      const dx = -((S - 1) / 2) * w + (t - 0.5) * 0.05 * w;
+      const dy = -((S - 1) / 2) * h + (0.5 - t) * 0.035 * h;
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(scratch, dx, dy, w * S, h * S);
+      ctx.globalCompositeOperation = 'source-over';
+    };
+    const stopRun = () => {
+      if (run) cancelAnimationFrame(run.raf);
+      run = null;
+    };
+    const startReveal = (i: number) => {
+      const s = stills.get(i);
+      if (!s) return;
+      const d = ensure(i, s);
+      clearTimeout(d.timer);
+      d.on = true;
+      d.canvas.style.transition = 'opacity 0.5s ease-in-out';
+      d.canvas.style.opacity = '1';
+      if (frozenReveal !== undefined) {
+        d.u = frozenReveal;
+        paint(i, d.u);
         return;
       }
-      dev.bakeNegative(queue.shift()!).then(() => {
-        bakeTimer = window.setTimeout(() => idle(bakeNext), 120);
-      });
+      stopRun();
+      const r = { i, raf: 0, t0: 0, u0: d.u };
+      run = r;
+      const tick = (now: number) => {
+        if (run !== r) return;
+        if (!r.t0) r.t0 = now;
+        d.u = Math.min(1, r.u0 + (now - r.t0) / REVEAL_MS);
+        paint(i, d.u);
+        if (d.u < 1) r.raf = requestAnimationFrame(tick);
+        else run = null;
+      };
+      r.raf = requestAnimationFrame(tick);
     };
-    bakeTimer = window.setTimeout(() => idle(bakeNext), 1200);
+    /** Back to the developed negative, quietly */
+    const leave = (i: number) => {
+      const d = dis.get(i);
+      if (!d || !d.on) return;
+      d.on = false;
+      if (run?.i === i) stopRun();
+      d.canvas.style.transition = `opacity ${LEAVE_S}s ease-in-out`;
+      d.canvas.style.opacity = '0';
+      d.timer = window.setTimeout(() => {
+        d.u = 0;
+        d.ctx.clearRect(0, 0, d.canvas.width, d.canvas.height);
+      }, LEAVE_S * 1000 + 80);
+    };
+    /** One reveal at a time, only on the focused frame, only after the intro and once the strip has come to rest */
+    function syncReveal() {
+      if (fallback || dead) return;
+      const target = introDone && !tweening && (frozenIntro === undefined || frozenReveal !== undefined) ? index : -1;
+      dis.forEach((d, i) => {
+        if (i !== target && d.on) leave(i);
+      });
+      if (target >= 0 && stills.has(target) && !dis.get(target)?.on) startReveal(target);
+    }
+    const dropDissolve = (i: number) => {
+      const d = dis.get(i);
+      if (!d) return;
+      if (run?.i === i) stopRun();
+      clearTimeout(d.timer);
+      d.canvas.remove();
+      dis.delete(i);
+    };
 
-    // First time the strip is in view, the initial frame develops
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        if (!frames[index].classList.contains('is-developed') && !dev.busy) develop(index);
-      },
-      { threshold: 0.5 },
-    );
-    io.observe(stage);
+    // ---- Lazy development: stills for the frames near focus, one at a time, in idle time ----
+    const failed = new Set<number>();
+    let focusAt = performance.now();
+    let lastInput = 0;
+    let pumping = false;
+    let settingsTimer = 0;
+    const onScrollInput = () => (lastInput = performance.now());
+    window.addEventListener('scroll', onScrollInput, { passive: true });
 
-    /** Focus a frame: send the old one back to negative, update the captions. Development starts separately. */
+    const filmKey = (i: number) => printKey(stockFor(frames[i].dataset.film ?? ''), getSettings());
+    const targets = () => {
+      const win = performance.now() - focusAt > 700 ? 2 : 1; // focused +-1, widening to +-2 when idle
+      const out: number[] = [];
+      for (const d of [0, 1, -1, 2, -2]) {
+        const i = index + d;
+        if (Math.abs(d) > win || i < 0 || i >= total || failed.has(i)) continue;
+        const s = stills.get(i);
+        if (!s || s.key !== filmKey(i)) out.push(i);
+      }
+      return out;
+    };
+    const free = (s: FrameStills) => {
+      [s.latent, s.negative, s.glow, s.positive].forEach((u) => URL.revokeObjectURL(u));
+      s.bitmap.close();
+      s.masks.forEach((m) => m.close());
+    };
+    const evict = (i: number) => {
+      const s = stills.get(i);
+      if (!s) return;
+      stills.delete(i);
+      dropDissolve(i);
+      frames[i].classList.remove('is-ready');
+      frames[i].querySelector('[data-exposed]')?.replaceChildren();
+      free(s);
+    };
+    const fail = (i: number) => {
+      failed.add(i);
+      frames[i].classList.add('is-fallback');
+      if (!rend.supported && !fallback) {
+        fallback = true;
+        stage.dataset.fallback = '';
+      }
+    };
+    const mount = async (i: number, s: FrameStills) => {
+      const imgs = (
+        [
+          ['latent', s.latent],
+          ['neg', s.negative],
+          ['glow', s.glow],
+        ] as const
+      ).map(([k, url]) => {
+        const im = new Image();
+        im.className = `group-lyr group-lyr--${k}`;
+        im.alt = '';
+        im.decoding = 'async';
+        im.draggable = false;
+        im.src = url;
+        return im;
+      });
+      await Promise.all(imgs.map((im) => im.decode().catch(() => undefined)));
+      if (dead || stills.get(i) !== s) return;
+      frames[i].querySelector('[data-exposed]')?.replaceChildren(...imgs);
+      frames[i].classList.add('is-ready');
+    };
+    const bake = async (i: number) => {
+      const img = srcImgs[i];
+      if (!img || !(await waitForImage(img))) return fail(i);
+      const box = { w: windows[i].clientWidth, h: windows[i].clientHeight };
+      const film = stockFor(frames[i].dataset.film ?? '');
+      const existing = stills.get(i);
+      if (existing) {
+        // the print settings changed: re-bake only the positive
+        const r = await rend.rebakePositive(img, film, box, getSettings());
+        if (dead || stills.get(i) !== existing || !r) {
+          if (r) {
+            URL.revokeObjectURL(r.url);
+            r.bitmap.close();
+          }
+          if (stills.get(i) === existing) existing.key = filmKey(i); // do not retry forever
+          return;
+        }
+        URL.revokeObjectURL(existing.positive);
+        existing.bitmap.close();
+        existing.positive = r.url;
+        existing.bitmap = r.bitmap;
+        existing.key = r.key;
+        const d = dis.get(i);
+        if (d && d.u > 0) paint(i, d.u);
+        return;
+      }
+      const s = await rend.render(img, film, box, i + 1, getSettings());
+      if (dead) {
+        if (s) free(s);
+        return;
+      }
+      if (!s) return fail(i);
+      stills.set(i, s);
+      await mount(i, s);
+      syncReveal();
+    };
+    /** Nothing heavy while the strip moves; during a reveal only the neighbours (+-1) may still be developed */
+    const blocked = (i: number) => tweening || performance.now() - lastInput < 160 || (run !== null && Math.abs(i - index) > 1);
+    const pump = () => {
+      if (pumping || dead || fallback || !targets().length) return;
+      pumping = true;
+      (async () => {
+        try {
+          await idle();
+          for (;;) {
+            const next = targets()[0];
+            if (dead || next === undefined) break;
+            if (!blocked(next)) {
+              await bake(next);
+              break;
+            }
+            await sleep(200);
+          }
+        } finally {
+          pumping = false;
+        }
+        if (!dead) pump();
+      })();
+    };
+    const kick = window.setTimeout(pump, 900);
+    // a resized window needs stills at the new size
+    let resizeTimer = 0;
+    const onWinResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        stage.style.setProperty('--dpr', String(dpr));
+        for (const [i, s] of Array.from(stills)) {
+          const want = Math.min(1200, Math.max(320, Math.round(windows[i].clientWidth * dpr)));
+          if (Math.abs(want - s.w) / want > 0.12) evict(i);
+        }
+        pump();
+      }, 400);
+    };
+    window.addEventListener('resize', onWinResize);
+    const unsub = subscribe(() => {
+      clearTimeout(settingsTimer);
+      settingsTimer = window.setTimeout(pump, 500);
+    });
+
+    // ---- Focus ----
     const focus = (i: number) => {
       if (i !== index) {
-        dev.cancel(); // an interrupted frame snaps back to its negative
-        frames[index].classList.remove('is-developed');
+        frames[index].classList.remove('is-focus');
+        hits[index].tabIndex = -1;
       }
       index = i;
+      frames[i].classList.add('is-focus');
+      hits[i].tabIndex = 0;
+      focusAt = performance.now();
       if (countEl) countEl.textContent = pad(i + 1);
       if (sleeveEl && frames[i].dataset.sleeve) sleeveEl.textContent = frames[i].dataset.sleeve!;
+      syncReveal();
+      for (const k of Array.from(stills.keys())) if (Math.abs(k - i) > 3) evict(k);
+      pump();
     };
     const announce = (i: number) => {
       focus(i);
@@ -720,20 +1261,27 @@ const collage = layerSpec.map((spec, li) => {
       return seen > Math.min(r.height, innerHeight) * 0.5;
     };
 
-    // Frame centres along the track (layout units, unaffected by piece rotation)
+    // Enter / Space on the page while the strip is in view enlarges the focused frame
+    const onOpenKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || viewOpen || isTyping(e) || !stageVisible()) return;
+      const t = e.target as Element | null;
+      if (!t || t.closest('[data-open]')) return; // a focused frame's own click handles it
+      if (t !== document.body && !t.closest('[data-strip]')) return;
+      e.preventDefault();
+      openFrame(index);
+    };
+    document.addEventListener('keydown', onOpenKey);
+
+    // Frame centres along the track (layout units, unaffected by the wave's rotation)
     let centres: number[] = [];
     const measure = () => {
-      centres = frames.map((f) => {
-        const piece = f.offsetParent as HTMLElement;
-        return piece.offsetLeft + f.offsetLeft + f.offsetWidth / 2;
-      });
+      centres = frames.map((f) => film.offsetLeft + f.offsetLeft + f.offsetWidth / 2);
     };
     const centreAt = (v: number) => {
       const lo = Math.max(0, Math.min(total - 1, Math.floor(v)));
       const hi = Math.min(total - 1, lo + 1);
       return centres[lo] + (centres[hi] - centres[lo]) * (v - lo);
     };
-
     const reset = () => {
       track.style.transform = '';
       layers.forEach((l) => {
@@ -742,16 +1290,27 @@ const collage = layerSpec.map((spec, li) => {
       });
     };
 
+    // Debug: ?develop=<0..1> freezes the intro, ?reveal=<0..1> freezes the focused frame's dissolve
+    if (frozenIntro !== undefined) setIntro(frozenIntro);
+    else paintIntro(0);
+
+    let stepTo: (i: number) => void = () => undefined;
+    onHit = (i) => {
+      if (viewOpen) return;
+      if (i === index) openFrame(i);
+      else stepTo(i);
+    };
+
     // Two modes, swapped live if the window crosses 768px
     const mm = gsap.matchMedia();
 
-    // Desktop: pin, rest, then ratchet. The focused frame sits at the viewport centre.
+    // Desktop: pin. Stages 01-04 scrub over the first stretch, then rest-then-ratchet.
     mm.add('(min-width: 768px)', () => {
       const pos = { v: 0 }; // fractional frame position, tweened between whole frames
       const render = () => {
         // the track's padding already centres frame 0, so travel is relative to it
         track.style.transform = `translate3d(${-(centreAt(pos.v) - centres[0])}px,0,0)`;
-        const p = pos.v / (total - 1);
+        const p = pos.v / Math.max(1, total - 1);
         layers.forEach((l) => {
           const drift = parseFloat(l.style.getPropertyValue('--drift')) || 0;
           l.style.transform = `translate3d(${-p * drift}px,0,0)`;
@@ -765,40 +1324,60 @@ const collage = layerSpec.map((spec, li) => {
           l.style.setProperty('--drift', `${travel * k}px`);
         });
       };
+      const introFrac = () => INTRO_VH / (INTRO_VH + total * FRAME_VH);
+      const indexAt = (p: number) => {
+        const f = introFrac();
+        return p <= f ? 0 : Math.min(total - 1, Math.floor(((p - f) / (1 - f)) * total));
+      };
       const advance = (i: number) => {
         if (i === index) return;
+        tweening = true;
         announce(i);
-        gsap.to(pos, { v: i, ...ADVANCE, overwrite: true, onUpdate: render, onComplete: () => develop(i) });
+        gsap.to(pos, {
+          v: i,
+          ...ADVANCE,
+          overwrite: true,
+          onUpdate: render,
+          onComplete: () => {
+            tweening = false;
+            syncReveal();
+            pump();
+          },
+        });
       };
 
-      // About 0.6 viewport of scroll per frame. Progress is quantised to whole
-      // frames, so the strip holds still through a slice and snaps at its end.
       const st = ScrollTrigger.create({
         trigger: stage,
         start: 'top top',
-        end: () => `+=${total * innerHeight * 0.6}`,
+        end: () => `+=${(INTRO_VH + total * FRAME_VH) * innerHeight}`,
         pin: true,
         invalidateOnRefresh: true,
         onRefresh: (self) => {
           measureAll();
-          focus(Math.min(total - 1, Math.floor(self.progress * total)));
+          focus(indexAt(self.progress));
           pos.v = index;
           render();
+          setIntro(self.progress / introFrac());
         },
-        onUpdate: (self) => advance(Math.min(total - 1, Math.floor(self.progress * total))),
+        onUpdate: (self) => {
+          setIntro(self.progress / introFrac());
+          advance(indexAt(self.progress));
+        },
       });
 
       // Keep scroll and frame in sync: stepping moves scroll to the middle of that frame's slice
       const goTo = (i: number) => {
-        const y = st.start + ((i + 0.5) / total) * (st.end - st.start);
+        const f = introFrac();
+        const y = st.start + (f + ((1 - f) * (i + 0.5)) / total) * (st.end - st.start);
         const lenis = getLenis();
         if (lenis) lenis.scrollTo(y, { immediate: true, force: true });
         else window.scrollTo(0, y);
         advance(i);
       };
+      stepTo = goTo;
 
       const onKey = (e: KeyboardEvent) => {
-        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || isTyping(e) || !stageVisible()) return;
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || viewOpen || isTyping(e) || !stageVisible()) return;
         const next = index + (e.key === 'ArrowRight' ? 1 : -1);
         if (next < 0 || next >= total) return; // at the ends, leave the key alone
         e.preventDefault();
@@ -809,13 +1388,15 @@ const collage = layerSpec.map((spec, li) => {
       // Drag or swipe: one frame per gesture
       let startX: number | null = null;
       const onDown = (e: PointerEvent) => {
+        dragged = false;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         startX = e.clientX;
       };
       const onMove = (e: PointerEvent) => {
-        if (startX === null || Math.abs(e.clientX - startX) < DRAG_PX) return;
+        if (startX === null || viewOpen || Math.abs(e.clientX - startX) < DRAG_PX) return;
         const next = index + (e.clientX < startX ? 1 : -1);
         startX = null;
+        dragged = true;
         if (next >= 0 && next < total) goTo(next);
       };
       const onUp = () => (startX = null);
@@ -831,12 +1412,13 @@ const collage = layerSpec.map((spec, li) => {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         gsap.killTweensOf(pos);
+        tweening = false;
         st.kill();
         reset();
       };
     });
 
-    // Mobile: native scroll-snap; the frame nearest the centre is the developed one. Collage stays still.
+    // Mobile: native scroll-snap. Stages 01-04 play as a timed sequence once the strip is mostly in view.
     mm.add('(max-width: 767px)', () => {
       let raf = 0;
       let settle = 0;
@@ -848,18 +1430,20 @@ const collage = layerSpec.map((spec, li) => {
         centres.forEach((c, i) => {
           if (Math.abs(c - mid) < Math.abs(centres[best] - mid)) best = i;
         });
-        if (best !== index) announce(best);
+        if (best !== index) {
+          tweening = true;
+          announce(best);
+        }
       };
       const queue = () => {
         if (!raf) raf = requestAnimationFrame(update);
-        // scroll-snap settled on a frame: develop it
+        // scroll-snap settled on a frame: it may be revealed
         clearTimeout(settle);
         settle = window.setTimeout(() => {
-          if (!frames[index].classList.contains('is-developed') && !dev.busy) {
-            const r = stage.getBoundingClientRect();
-            if (r.top < innerHeight && r.bottom > 0) develop(index);
-          }
-        }, 120);
+          tweening = false;
+          syncReveal();
+          pump();
+        }, 220);
       };
       const onResize = () => {
         measure();
@@ -867,23 +1451,41 @@ const collage = layerSpec.map((spec, li) => {
       };
       measure();
       update();
+      tweening = false;
       requestAnimationFrame(onResize); // layout may still be settling after a live mode swap
       viewport.addEventListener('scroll', queue, { passive: true });
       window.addEventListener('resize', onResize);
+      stepTo = (i) => viewport.scrollTo({ left: centres[i] - viewport.clientWidth / 2, behavior: 'smooth' });
+
+      // The intro, time-based
+      const intro = { p: P };
+      let introTween: gsap.core.Tween | null = null;
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting) || fallback || frozenIntro !== undefined) return;
+          io.disconnect();
+          if (P >= 1) return;
+          introTween = gsap.to(intro, { p: 1, duration: (INTRO_MS / 1000) * (1 - P), ease: 'none', onUpdate: () => setIntro(intro.p) });
+        },
+        { threshold: 0.6 },
+      );
+      io.observe(stage);
 
       // Arrow keys also step the snap strip (tablets with keyboards, narrow windows)
       const onKey = (e: KeyboardEvent) => {
-        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || isTyping(e) || !stageVisible()) return;
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || viewOpen || isTyping(e) || !stageVisible()) return;
         const next = index + (e.key === 'ArrowRight' ? 1 : -1);
         if (next < 0 || next >= total) return;
         e.preventDefault();
-        viewport.scrollTo({ left: centres[next] - viewport.clientWidth / 2, behavior: 'smooth' });
+        stepTo(next);
       };
       document.addEventListener('keydown', onKey);
 
       return () => {
         if (raf) cancelAnimationFrame(raf);
         clearTimeout(settle);
+        introTween?.kill();
+        io.disconnect();
         viewport.removeEventListener('scroll', queue);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);
@@ -892,10 +1494,33 @@ const collage = layerSpec.map((spec, li) => {
     });
 
     return () => {
-      clearTimeout(bakeTimer);
-      io.disconnect();
+      dead = true;
+      clearTimeout(kick);
+      clearTimeout(settingsTimer);
+      clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onWinResize);
+      stopRun();
       mm.revert();
-      dev.destroy();
+      unsub();
+      window.removeEventListener('scroll', onScrollInput);
+      document.removeEventListener('keydown', onOpenKey);
+      disposeHooks();
+      dis.forEach((d) => {
+        clearTimeout(d.timer);
+        d.canvas.remove();
+      });
+      dis.clear();
+      stills.forEach(free);
+      stills.clear();
+      assetUrls.forEach((u) => URL.revokeObjectURL(u));
+      frames.forEach((f) => {
+        f.classList.remove('is-ready', 'is-fallback', 'is-focus');
+        f.querySelector('[data-exposed]')?.replaceChildren();
+      });
+      stage.classList.remove('is-rippled', 'is-settled');
+      stage.removeAttribute('data-fallback');
+      ['--rr', '--ring', '--a-lat', '--a-neg', '--a-glow', '--glow', '--sheen', '--sheen-a', '--blob', '--ringimg', '--grain-url'].forEach((k) => stage.style.removeProperty(k));
+      rend.destroy();
     };
   });
 </script>

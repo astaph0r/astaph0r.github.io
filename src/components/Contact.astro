@@ -34,11 +34,11 @@ const year = new Date().getFullYear();
           <li><a href={s.href} class="link-line" target="_blank" rel="noopener">{s.label}</a></li>
         ))}
       </ul>
-      <p class="label relative flex items-center gap-4 text-ink-faint sm:justify-center">
+      <div class="label relative flex items-center gap-4 text-ink-faint sm:justify-center">
         &copy; {year} {site.fullName}
         <button type="button" class="link-line text-ink" data-term-open aria-label="Open terminal">&gt;_ terminal</button>
         <MarginNote text={notes.terminal} arrow="down" tilt={-8} class="absolute -top-20 left-1/2 hidden md:flex" />
-      </p>
+      </div>
       <p class="label sm:text-right">
         <a href="#top" class="link-line" data-to-top>Back to top &uarr;</a>
       </p>
