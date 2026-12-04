@@ -862,6 +862,63 @@ const collage = layerSpec.map((spec, li) => {
     let dragged = false;
     let dead = false;
 
+    /** Largest source for a frame: the biggest srcset candidate, or a larger Unsplash w= when that is a CDN URL. */
+    const bigSource = (img: HTMLImageElement, want: number) => {
+      let best = { url: img.currentSrc || img.src, w: 0 };
+      for (const part of (img.srcset || '').split(',')) {
+        const [url, d] = part.trim().split(/\s+/);
+        const w = parseInt(d ?? '', 10);
+        if (url && w > best.w) best = { url, w };
+      }
+      try {
+        const u = new URL(best.url, location.href);
+        if (u.hostname === 'images.unsplash.com') {
+          const w0 = Number(u.searchParams.get('w')) || 1;
+          const h0 = Number(u.searchParams.get('h')) || w0 / 1.5;
+          const w = Math.min(want, 3000);
+          u.searchParams.set('w', String(w));
+          u.searchParams.set('h', String(Math.round((w * h0) / w0)));
+          u.searchParams.set('q', '85');
+          return { url: u.toString(), w };
+        }
+      } catch {
+        /* keep the srcset pick */
+      }
+      return best;
+    };
+    /** Bake the focused frame's positive at memory-view size; falls back to the largest original (CSS-filtered). */
+    const hiResFor = (i: number) => async (): Promise<{ url: string; baked: boolean }> => {
+      const img = srcImgs[i];
+      const win = windows[i];
+      const src = img ? bigSource(img, 2560) : null;
+      if (!img || !src) throw new Error('no source');
+      const big = new Image();
+      big.crossOrigin = 'anonymous';
+      big.decoding = 'async';
+      big.src = src.url;
+      await big.decode();
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const ar = win.clientWidth / win.clientHeight || 1.5;
+      const dpr = window.devicePixelRatio || 1;
+      let w = Math.max(W, H * ar) * dpr;
+      w = Math.min(w, 2560, ar >= 1 ? Infinity : 2560 * ar);
+      if (ar < 1) w = Math.min(w, 2560 * ar);
+      // never above the source's natural resolution (cropped to the frame's aspect)
+      const natW = Math.min(big.naturalWidth, big.naturalHeight * ar);
+      w = Math.round(Math.min(w, natW));
+      const h = Math.round(w / ar);
+      if (!fallback && rend.supported) {
+        const t0 = performance.now();
+        const url = await rend.renderPositive(big, stockFor(frames[i].dataset.film ?? ''), { w, h }, Math.max(W, H * ar), getSettings());
+        if (url) {
+          console.debug(`[photos] hi-res bake ${w}x${h} in ${Math.round(performance.now() - t0)}ms`);
+          return { url, baked: true };
+        }
+      }
+      return { url: big.src, baked: false };
+    };
+
     // ---- Stage 06 hook (all modes): hand the focused frame to the full-screen view ----
     const openFrame = (i: number) => {
       const f = frames[i];
@@ -882,6 +939,8 @@ const collage = layerSpec.map((spec, li) => {
             place: f.dataset.place,
             year: f.dataset.year,
             code: f.dataset.frame,
+            stock: stockFor(f.dataset.film ?? ''),
+            hiRes: hiResFor(i),
           },
         }),
       );

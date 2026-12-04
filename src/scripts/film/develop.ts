@@ -169,6 +169,8 @@ export interface Renderer {
   render(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, seed: number, settings: PrintSettings): Promise<FrameStills | null>;
   /** Re-bake only the positive (the print settings changed). */
   rebakePositive(img: HTMLImageElement, film: StockId, box: { w: number; h: number }, settings: PrintSettings): Promise<{ url: string; bitmap: ImageBitmap; key: string } | null>;
+  /** Bake one positive at an explicit pixel size (cssW = on-screen width, for grain/halation scale). Not capped by MAX_WIDTH. */
+  renderPositive(img: HTMLImageElement, film: StockId, px: { w: number; h: number }, cssW: number, settings: PrintSettings): Promise<string | null>;
   destroy(): void;
 }
 
@@ -369,6 +371,14 @@ export function createRenderer(): Renderer {
     return { w, h: Math.max(2, Math.round((w * box.h) / box.w)) };
   };
 
+  // One shared canvas/GL state: bakes must not interleave across their awaits.
+  let chain: Promise<unknown> = Promise.resolve();
+  const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn, fn);
+    chain = run.catch(() => undefined);
+    return run;
+  };
+
   const r: Renderer = {
     get supported() {
       return !broken && !destroyed;
@@ -440,6 +450,26 @@ export function createRenderer(): Renderer {
       }
     },
 
+    async renderPositive(img, film, px, cssW, settings) {
+      if (!init()) return null;
+      let tex: WebGLTexture | null = null;
+      try {
+        const bm = await prepare(img, px.w, px.h);
+        await idle();
+        if (destroyed || !gl) return bm.close(), null;
+        const b = begin(bm, px.w, px.h, cssW);
+        tex = b.tex;
+        bm.close();
+        setStock(film, settings);
+        const blob = await still(4, b.scale, 0);
+        gl.deleteTexture(tex);
+        return blob ? URL.createObjectURL(blob) : null;
+      } catch {
+        if (tex && gl) gl.deleteTexture(tex);
+        return null;
+      }
+    },
+
     destroy() {
       destroyed = true;
       if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -447,6 +477,11 @@ export function createRenderer(): Renderer {
       canvas = null;
     },
   };
+  // Serialize every bake: they share one canvas and GL state across their awaits.
+  for (const k of ['render', 'rebakePositive', 'renderPositive'] as const) {
+    const inner = r[k] as (...a: unknown[]) => Promise<unknown>;
+    (r as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => exclusive(() => inner.apply(r, a));
+  }
   return r;
 }
 

@@ -10,13 +10,16 @@
   <div class="mem__bg" data-mem-bg></div>
   <div class="mem__clip" data-mem-clip>
     <div class="mem__fit" data-mem-fit>
-      <img class="mem__img" data-mem-img alt="" draggable="false" />
+      <div class="mem__stack" data-mem-stack>
+        <img class="mem__img" data-mem-img alt="" draggable="false" />
+        <img class="mem__img mem__img--hi" data-mem-hi alt="" aria-hidden="true" draggable="false" />
+      </div>
     </div>
   </div>
   <div class="mem__leak" data-mem-fx aria-hidden="true"></div>
   <div class="mem__vignette" data-mem-fx aria-hidden="true"></div>
   <div class="mem__grain" data-mem-fx aria-hidden="true"></div>
-  <button type="button" class="mem__hit" data-mem-hit tabindex="-1" aria-hidden="true"></button>
+  <div class="mem__hit" data-mem-hit aria-hidden="true"></div>
   <p class="mem__caption label" data-mem-caption></p>
   <button type="button" class="mem__close label" data-mem-close aria-label="Close photo">
     <span class="mem__esc">esc</span><span class="mem__x" aria-hidden="true">&times;</span>
@@ -58,6 +61,17 @@
     position: absolute;
     transform-origin: 50% 50%;
     will-change: transform;
+  }
+  .mem__stack {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }
+  .mem__img--hi {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
   }
   .mem__img {
     display: block;
@@ -171,6 +185,9 @@
     place?: string;
     year?: string | number;
     code?: string;
+    stock?: string;
+    /** Bakes the frame at full-screen size; baked=false means a plain original (apply the CSS stock filter). */
+    hiRes?: () => Promise<{ url: string; baked: boolean }>;
   }
 
   /** One static noise tile, drawn once and reused as the grain texture. */
@@ -196,7 +213,9 @@
     const bg = q('[data-mem-bg]');
     const clip = q('[data-mem-clip]');
     const fit = q('[data-mem-fit]');
+    const stack = q('[data-mem-stack]');
     const img = q<HTMLImageElement>('[data-mem-img]');
+    const hi = q<HTMLImageElement>('[data-mem-hi]');
     const hit = q('[data-mem-hit]');
     const caption = q('[data-mem-caption]');
     const closeBtn = q('[data-mem-close]');
@@ -215,6 +234,8 @@
     let drift: gsap.core.Timeline | null = null;
     let leakTween: gsap.core.Tween | null = null;
     let prevPad = '';
+    let hiUrl = '';
+    let hiToken = 0;
 
     const vw = () => window.innerWidth;
     const vh = () => window.innerHeight;
@@ -268,12 +289,18 @@
       if (!ctx.motion) return;
       drift = gsap
         .timeline({ repeat: -1, yoyo: true, defaults: { ease: 'sine.inOut', duration: 20 } })
-        .fromTo(img, { scale: 1.04, xPercent: -0.8, yPercent: 0.6 }, { scale: 1.08, xPercent: 0.8, yPercent: -0.6 });
+        .fromTo(stack, { scale: 1.04, xPercent: -0.8, yPercent: 0.6 }, { scale: 1.08, xPercent: 0.8, yPercent: -0.6 });
       leakTween = gsap.fromTo(leak, { opacity: 0.05 }, { opacity: 0.15, duration: 7, ease: 'sine.inOut', repeat: -1, yoyo: true });
     }
 
     function finishClose() {
       stopLife();
+      hiToken++;
+      gsap.killTweensOf(hi);
+      hi.removeAttribute('src');
+      if (hiUrl.startsWith('blob:')) URL.revokeObjectURL(hiUrl);
+      hiUrl = '';
+      img.style.filter = hi.style.filter = '';
       tl?.kill();
       tl = null;
       if (dlg!.open) dlg!.close();
@@ -281,7 +308,7 @@
       const index = current?.index ?? 0;
       state = 'closed';
       current = null;
-      gsap.set([clip, fit, img, bg, caption, closeBtn, ...fx, dlg], { clearProps: 'all' });
+      gsap.set([clip, fit, stack, img, hi, bg, caption, closeBtn, ...fx, dlg], { clearProps: 'all' });
       if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
       returnTo = null;
       document.dispatchEvent(new CustomEvent('photos:closed', { detail: { index } }));
@@ -323,8 +350,29 @@
       tl.to([...ui, ...fx], { opacity: 0, duration: 0.3, ease: 'power1.out' }, 0)
         .to(clip, { clipPath: t.clip }, 0)
         .to(fit, { x: t.x, y: t.y, scale: t.s }, 0)
-        .to(img, { scale: 1, xPercent: 0, yPercent: 0 }, 0)
+        .to(stack, { scale: 1, xPercent: 0, yPercent: 0 }, 0)
         .to(bg, { opacity: 0, ease: 'power2.in' }, 0.1);
+    }
+
+    /** Swap in the high-res bake once decoded: crossfade over the low-res, same transformed wrapper. */
+    async function upgrade(d: OpenDetail) {
+      const token = ++hiToken;
+      try {
+        const r = await d.hiRes!();
+        if (token !== hiToken) {
+          if (r.baked) URL.revokeObjectURL(r.url);
+          return;
+        }
+        hiUrl = r.baked ? r.url : '';
+        if (!r.baked && d.stock) hi.style.filter = `url(#film-${d.stock})`;
+        hi.src = r.url;
+        await hi.decode();
+        if (token !== hiToken || state === 'closing' || state === 'closed') return;
+        if (ctx.motion) gsap.to(hi, { opacity: 1, duration: 0.6, ease: 'power1.inOut' });
+        else gsap.set(hi, { opacity: 1 });
+      } catch (err) {
+        console.warn('[memory] hi-res unavailable, keeping the strip image', err);
+      }
     }
 
     async function open(d: OpenDetail) {
@@ -339,6 +387,8 @@
       if (d.srcset && !d.src.startsWith('blob:')) img.srcset = d.srcset;
       else img.removeAttribute('srcset');
       img.src = d.src;
+      // A non-baked source (renderer fallback) is a plain original: give it the stock filter
+      if (d.src && !d.src.startsWith('blob:') && d.stock) img.style.filter = `url(#film-${d.stock})`;
       try {
         await Promise.race([img.decode(), new Promise((res) => setTimeout(res, 1500))]);
       } catch {
@@ -355,6 +405,7 @@
       lock();
       dlg!.showModal();
       layout();
+      if (d.hiRes) void upgrade(d);
 
       if (!ctx.motion) {
         gsap.set(clip, { clipPath: 'inset(0px)' });
@@ -378,7 +429,7 @@
       tl.to(bg, { opacity: 1, duration: 1, ease: 'power2.out' }, 0)
         .to(clip, { clipPath: 'inset(0px 0px 0px 0px)', duration: 1.2, ease: 'power3.inOut' }, 0)
         .to(fit, { x: 0, y: 0, scale: 1, duration: 1.2, ease: 'power3.inOut' }, 0)
-        .to(img, { scale: 1.04, xPercent: -0.8, yPercent: 0.6, duration: 1.2, ease: 'power3.inOut' }, 0)
+        .to(stack, { scale: 1.04, xPercent: -0.8, yPercent: 0.6, duration: 1.2, ease: 'power3.inOut' }, 0)
         .to(vignetteAndGrain(), { opacity: 1, duration: 1, ease: 'power1.inOut' }, 0.7)
         .to(leak, { opacity: 0.05, duration: 1.2, ease: 'power1.inOut' }, 0.7)
         .to(grain, { opacity: 0.14, duration: 1, ease: 'power1.inOut' }, 0.7)
