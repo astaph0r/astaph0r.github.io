@@ -626,7 +626,7 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       inn.setAttribute('aria-hidden', 'false');
       inn.querySelector('button')!.tabIndex = 0;
       gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, ease: 'power2.out' });
-      if (motion) sweep = gsap.to(neg, { '--sw': 1, duration: 2.6, delay: 0.45, ease: 'sine.inOut' });
+      if (motion) sweep = gsap.to(neg, { '--sw': 1, duration: 0.8, delay: 0.3, ease: 'sine.inOut' });
     }
 
     // ---- Turning the disc ----
