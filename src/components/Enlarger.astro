@@ -71,10 +71,9 @@ const patches = ['#c99a7c', '#6d9cc9', '#5d8a4a', '#c0392b', '#e6c34a', '#8a5aa8
   <div class="enl__group">
     <p class="label enl__legend">Room</p>
     <div class="enl__modes" role="group" aria-label="Room lighting">
-      <button type="button" class="label" data-enl-mode="projector">Projector</button>
+      <button type="button" class="label" data-enl-mode="paper">Paper</button>
       <button type="button" class="label" data-enl-mode="darkroom">Safelight</button>
       <button type="button" class="label" data-enl-mode="negative">Negative</button>
-      <button type="button" class="label" data-enl-mode="paper">Paper</button>
     </div>
   </div>
 
@@ -233,6 +232,7 @@ const patches = ['#c99a7c', '#6d9cc9', '#5d8a4a', '#c0392b', '#e6c34a', '#8a5aa8
 <script>
   import { onPage } from '../scripts/motion/core';
   import { channelGains, effectiveHalation, response, sensitivity, type PrintSettings } from '../scripts/film/model';
+  import { toast } from '../scripts/keys/toast';
   import { getMode, getSettings, isTyping, pageStock, resetSettings, setMode, setSettings, subscribe, type Mode } from '../scripts/film/state';
 
   const colours = { r: '#d4441c', g: '#3f8a4f', b: '#3f6fb5', k: 'currentColor' };
@@ -325,7 +325,7 @@ const patches = ['#c99a7c', '#6d9cc9', '#5d8a4a', '#c0392b', '#e6c34a', '#8a5aa8
       else if (t.closest('[data-enlarger-close]')) close();
       else if (t.closest('[data-enl-reset]')) {
         resetSettings();
-        setMode('projector');
+        setMode('paper');
       } else {
         const m = t.closest<HTMLElement>('[data-enl-mode]');
         if (m) setMode(m.dataset.enlMode as Mode);
@@ -334,7 +334,10 @@ const patches = ['#c99a7c', '#6d9cc9', '#5d8a4a', '#c0392b', '#e6c34a', '#8a5aa8
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !panel.hidden) close();
       if (isTyping(e) || document.querySelector('dialog[open]')) return;
-      if (e.key === 'e' || e.key === 'E') toggle();
+      if (e.key === 'e' || e.key === 'E') {
+        toggle();
+        toast('E', panel.hidden ? 'Enlarger off' : 'Enlarger');
+      }
     };
     const onToggleEvent = () => toggle();
 

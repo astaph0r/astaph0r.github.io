@@ -1,0 +1,196 @@
+---
+// Keyboard layer: shared toast, shortcuts overlay and the S / D / N / ? keys.
+// E, G and ` live with their own components.
+const keys: [string, string][] = [
+  ['← →', 'Step photos'],
+  ['S', 'Film stock'],
+  ['E', 'Enlarger'],
+  ['D', 'Darkroom'],
+  ['N', 'Negative'],
+  ['G', 'Grid'],
+  ['`', 'Terminal'],
+  ['?', 'This list'],
+  ['Esc', 'Close'],
+];
+---
+
+<div class="toast label" data-toast role="status" aria-live="polite" aria-atomic="true">
+  <kbd class="keycap"></kbd><span data-toast-text></span>
+</div>
+
+<dialog class="keys" data-keys aria-labelledby="keys-title">
+  <div class="keys__bar label">
+    <h2 id="keys-title" class="label">Shortcuts</h2>
+    <button type="button" class="keys__x" data-keys-close aria-label="Close shortcuts">esc</button>
+  </div>
+  <dl class="keys__list">
+    {keys.map(([k, d]) => (
+      <div class="keys__row"><dt><kbd class="keycap">{k}</kbd></dt><dd>{d}</dd></div>
+    ))}
+  </dl>
+</dialog>
+
+<style is:global>
+  .keycap {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: 0.1em 0.45em;
+    border: 1px solid var(--color-rule);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    font: inherit;
+    text-align: center;
+    color: var(--color-ink);
+    background: var(--color-paper);
+  }
+</style>
+
+<style>
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 1.25rem;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.5rem 0.8rem;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+    pointer-events: none;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 0.5rem);
+    transition: opacity 0.18s, transform 0.18s, visibility 0s 0.18s;
+  }
+  .toast :global(span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toast.is-on {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0);
+    transition: opacity 0.18s, transform 0.18s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast,
+    .toast.is-on {
+      transform: translate(-50%, 0);
+      transition: none;
+    }
+  }
+
+  .keys {
+    margin: auto;
+    width: min(26rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule);
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.18);
+  }
+  .keys::backdrop {
+    background: rgb(0 0 0 / 0.35);
+  }
+  .keys__bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .keys__x {
+    color: var(--color-ink-faint);
+  }
+  .keys__list {
+    margin: 0;
+    padding: 0.5rem 1rem 1rem;
+    display: grid;
+    gap: 0.45rem;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+  .keys__row {
+    display: grid;
+    grid-template-columns: 5rem 1fr;
+    align-items: center;
+  }
+  .keys__row dd {
+    margin: 0;
+    color: var(--color-ink-soft);
+  }
+</style>
+
+<script>
+  import { onPage } from '../scripts/motion/core';
+  import { getMode, getSettings, isTyping, setMode, setSettings } from '../scripts/film/state';
+  import { stocks, stockById, type PrintSettings } from '../scripts/film/model';
+  import { toast } from '../scripts/keys/toast';
+
+  // 'as-shot' (no re-print) is the first state in the cycle
+  const cycle: PrintSettings['print'][] = ['as-shot', ...stocks.map((s) => s.id)];
+
+  onPage(() => {
+    const dlg = document.querySelector<HTMLDialogElement>('[data-keys]');
+    if (!dlg) return;
+    let returnTo: HTMLElement | null = null;
+
+    const open = () => {
+      if (dlg.open) return;
+      returnTo = document.activeElement as HTMLElement | null;
+      dlg.showModal();
+    };
+    const close = () => dlg.open && dlg.close();
+    const onClosed = () => {
+      returnTo?.isConnected && returnTo.focus();
+      returnTo = null;
+    };
+
+    const toggleMode = (mode: 'darkroom' | 'negative', key: string, label: string) => {
+      const next = getMode() === mode ? 'paper' : mode;
+      setMode(next);
+      toast(key, next === 'paper' ? `${label} off` : `${label} on`);
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e)) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        dlg.open ? close() : document.querySelector('dialog[open]') || open();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 's') {
+        const i = cycle.indexOf(getSettings().print);
+        const step = e.shiftKey ? -1 : 1;
+        const next = cycle[(i + step + cycle.length) % cycle.length];
+        setSettings({ print: next });
+        toast('S', next === 'as-shot' ? 'As shot' : stockById[next].name);
+      } else if (k === 'd' && !e.shiftKey) toggleMode('darkroom', 'D', 'Darkroom');
+      else if (k === 'n' && !e.shiftKey) toggleMode('negative', 'N', 'Negative');
+    };
+
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (t.closest('[data-keys-open]')) open();
+      else if (t.closest('[data-keys-close]') || t === dlg) close();
+    };
+
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    dlg.addEventListener('close', onClosed);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+      dlg.removeEventListener('close', onClosed);
+      close();
+    };
+  });
+</script>

@@ -15,8 +15,8 @@ import {
 } from './model';
 
 const KEY = 'print';
-/** projector = the default dark, projected-film look; paper = a light contact print */
-export type Mode = 'projector' | 'darkroom' | 'negative' | 'paper';
+/** paper = the default light look (no data-mode attribute) */
+export type Mode = 'paper' | 'darkroom' | 'negative';
 
 function load(): PrintSettings {
   try {
@@ -81,12 +81,12 @@ export function apply() {
 }
 
 export function getMode(): Mode {
-  return (document.documentElement.dataset.mode as Mode) || 'projector';
+  return (document.documentElement.dataset.mode as Mode) || 'paper';
 }
 
 export function setMode(mode: Mode) {
   const root = document.documentElement;
-  if (mode === 'projector') delete root.dataset.mode;
+  if (mode === 'paper') delete root.dataset.mode;
   else root.dataset.mode = mode;
   try {
     localStorage.setItem('mode', mode);

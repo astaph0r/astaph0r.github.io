@@ -2,7 +2,21 @@
 
 Goal: a light, editorial, scroll-driven portfolio on Astro + GSAP.
 
-## Direction update (2026-11-13): projected film
+## Direction update (2026-12-04): paper, with a photographer's eye
+
+The projected-film look read as over-built. The site is now a normal, minimal website with photography flair: **light paper is the default**, like a print coming up under the enlarger. Work on branch `redesign/paper` (new work branches off `development`).
+
+- **Look:** warm paper, ink, one accent; fine static grain. Photos are the only loud "film" element, each printed on its caption's stock (the chemistry lives in the photos, not the page).
+- **Type (gallery/archive):** Inter Tight for headings and body, Instrument Serif italic only for `<em>` emphasis, Geist Mono for labels and captions, Caveat for margin notes.
+- **Cut:** the dark light-leak backdrop (`FilmBackdrop`), the film rail (`FilmRail`), the "projector" mode, and the Super 8 strip.
+- **Kept:** edge-print section labels, red-pen margin notes, sleeve captions, stock-printed photos (styles may change later).
+- **Demoted** (still there, behind a key or the terminal): Enlarger (E), Darkroom (D), Negative (N), Blueprint (G), Terminal (`). Terminal rework comes later.
+- **New photo strip ("film advance"):** horizontal strip, pinned; the centre frame is flat and sharp, frames leaving the gate curl slightly with halation and a light-leak fringe only at the curl. It rests, then ratchets one frame with a fast attack (scroll, ←/→, drag). Taken from the idea behind horizonx's glass-exit carousel, rebuilt in a film idiom.
+- **Keyboard layer:** `?` lists all shortcuts; pressing one flashes a small keycap toast; a keycap legend sits in the footer. S cycles the film stock.
+
+The sections below record the earlier directions; where they conflict with this one, this one wins.
+
+## Direction update (2026-11-13): projected film (superseded)
 
 The default look is now **projected film**, after the spektrafilm banner: a near-black gate with blurred spectral light leaks (blue, red, pink, teal) behind everything, fine static grain, a vignette, and a faint warm halation on display type. Light gathers at the edges so the reading area stays dark, and nothing flickers (no dust, weave or re-rolled grain: they hurt readability). The leaks glide and change colour with scroll (`FilmBackdrop.astro`, one WebGL shader at half resolution). Their palette follows the stock picked in the enlarger. The light editorial look below survives as **Paper** mode (enlarger or `paper` in the terminal).
 
@@ -26,12 +40,13 @@ Curious tinkerer meets analog film photographer. Voice: measured in headings and
 ## Tinkerer layer (added 2026-11-13, after spektrafilm)
 
 - **Film pipeline in SVG filters** (`src/scripts/film/model.ts`, `FilmFilters.astro`): print curve (exposure + Y/M enlarger filters) → stock colour → halation. Each photo prints on the stock in its caption.
-- **Enlarger** (E, or "Print" in the nav): pick a stock (Portra 400, Gold 200, Ektar 100, CineStill 800T, Tri-X 400) to re-print every frame and tint the page; exposure, Y/M filters, halation and grain sliders; live spectral-sensitivity and print-curve charts; test strip; room modes.
+- **Enlarger** (E, or "Print" in the nav): pick a stock (Portra 400, Gold 200, Ektar 100, CineStill 800T, Tri-X 400) to re-print every frame and tint the page; exposure, Y/M filters, halation and grain sliders; live spectral-sensitivity and print-curve charts; test strip; room modes (Paper, Safelight, Negative).
 - **Negative mode:** the page as a C-41 negative with an orange mask (enlarger or `negative` in the terminal).
-- **Loupe:** hover a photo on desktop for a 3× lens with coarser grain.
+- **Loupe:** removed in the paper redesign (it fought dragging the photo strip).
 - **Blueprint** (G): 12-column grid, section outlines with sizes, live HUD (scroll, fps, viewport, trigger count).
+- **Keys:** `S` stock (Shift+S back), `D` darkroom, `N` negative, `E` enlarger, `G` grid, `` ` `` terminal, `←/→` photos, `?` shortcut overlay; each shows a keycap toast. Footer legend on hover devices.
 - **Terminal:** `stock`, `expose`, `enlarger`, `negative`, `grid`, `reset`.
-- **Super 8:** Photos is a strip pulled sideways through a projector gate (pinned, frame shading, snaps to whole frames). A perforated film rail with a footage counter runs down the left of the whole site (desktop).
+- **Super 8 / film rail:** replaced in the paper redesign by the film-advance strip (see top).
 
 ## Sections (home page)
 
@@ -54,7 +69,7 @@ Reduced motion: no smooth scroll, no pinning, no scrub; everything is simply vis
 - `src/data/site.ts`: all text content (name, headline, about, experience, capabilities, socials)
 - `src/content/projects/*.md`: one file per project; put a `cover` image next to it when ready
 - `src/scripts/motion/`: `core.ts` (GSAP + Lenis + per-page setup via `onPage`), `reveal.ts` (`data-reveal` attributes), `tokens.ts` (shared easing and timing)
-- `src/components/`: one component per section, each with its own scroll script
+- `src/components/`: one component per section, each with its own scroll script. `FilmBackdrop` and `FilmRail` were removed in the paper redesign
 
 ## Build order
 

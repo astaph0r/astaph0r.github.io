@@ -85,6 +85,7 @@
 <script>
   import { gsap, onPage, ScrollTrigger } from '../scripts/motion/core';
   import { isTyping } from '../scripts/film/state';
+  import { toast } from '../scripts/keys/toast';
 
   onPage(() => {
     const layer = document.querySelector<HTMLElement>('[data-blueprint-layer]');
@@ -149,7 +150,10 @@
 
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || document.querySelector('dialog[open]')) return;
-      if (e.key === 'g' || e.key === 'G') set(!on());
+      if (e.key === 'g' || e.key === 'G') {
+        set(!on());
+        toast('G', on() ? 'Grid on' : 'Grid off');
+      }
     };
     const onToggle = () => set(!on());
     const onRefresh = () => on() && drawTags();

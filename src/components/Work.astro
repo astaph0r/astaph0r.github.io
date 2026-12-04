@@ -17,13 +17,13 @@ const pad = (n: number) => String(n).padStart(2, '0');
     <aside class="md:col-span-4">
       <div class="md:sticky md:top-[calc(var(--spacing-nav)+3rem)]">
         <FrameLabel n={2}>Selected work</FrameLabel>
-        <h2 class="mt-6 font-serif text-h2" data-reveal="lines">Things I&rsquo;ve <em>built</em></h2>
+        <h2 class="mt-6 font-display text-h2" data-reveal="lines">Things I&rsquo;ve <em>built</em></h2>
         <p class="mt-6 max-w-xs text-ink-soft" data-reveal="fade">
           Side projects, old and new. Most of my day-job work is private, so it lives under Experience.
         </p>
 
         <div class="mt-16 hidden items-end gap-3 md:flex" aria-hidden="true">
-          <span class="work__counter font-serif text-h2">
+          <span class="work__counter font-display text-h2">
             <span class="work__counter-track" data-counter>
               {projects.map((_, i) => <span>{pad(i + 1)}</span>)}
             </span>
@@ -62,7 +62,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
                     <span><span class="text-accent">{pad(i + 1)}</span> &#9656; {p.data.category}</span>
                     <span>{p.data.year}</span>
                   </span>
-                  <span class="work__card-num font-serif" aria-hidden="true">{pad(i + 1)}</span>
+                  <span class="work__card-num font-display" aria-hidden="true">{pad(i + 1)}</span>
                   <span class="work__card-edge label">
                     <span>{p.data.stack.join(' · ')}</span>
                     <span>Screenshot to come</span>
@@ -77,7 +77,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
               <p class="label text-ink-soft">
                 {pad(i + 1)} &middot; {p.data.category} &middot; {p.data.year}
               </p>
-              <h3 class="mt-3 font-serif text-h3">{p.data.title}</h3>
+              <h3 class="mt-3 font-display text-h3">{p.data.title}</h3>
             </div>
             <div class="md:col-span-3">
               <p class="text-ink-soft">{p.data.summary}</p>
@@ -117,7 +117,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
     padding: clamp(1rem, 2vw, 1.75rem);
     background:
       radial-gradient(70% 80% at 50% 55%, rgb(255 200 150 / 0.07), transparent 70%),
-      linear-gradient(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.55));
+      linear-gradient(#1c1612, #14100d);
   }
   .work__card-edge {
     display: flex;
@@ -130,6 +130,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
     align-self: center;
     font-size: clamp(6rem, 4rem + 9vw, 14rem);
     line-height: 0.8;
+    font-family: var(--font-serif);
     font-style: italic;
     color: transparent;
     -webkit-text-stroke: 1px rgb(244 238 229 / 0.28);

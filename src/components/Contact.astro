@@ -11,7 +11,7 @@ const year = new Date().getFullYear();
     </p>
 
     <div class="flex flex-1 flex-col justify-center py-16">
-      <h2 class="font-serif text-display" data-reveal="lines">Say <em>hello</em>.</h2>
+      <h2 class="font-display text-display" data-reveal="lines">Say <em>hello</em>.</h2>
       <a
         href={`mailto:${site.email}`}
         class="contact__email mt-10 inline-flex w-fit items-center gap-3 text-lead md:mt-14"
@@ -23,7 +23,12 @@ const year = new Date().getFullYear();
       </a>
     </div>
 
-    <div class="grid gap-6 border-t border-rule pt-6 sm:grid-cols-3">
+    <p class="contact__legend label text-ink-faint" aria-hidden="true">
+      Press <button type="button" class="keycap" data-keys-open tabindex="-1">?</button> for shortcuts &middot;
+      <kbd class="keycap">S</kbd> stock &middot; <kbd class="keycap">D</kbd> darkroom &middot; <kbd class="keycap">G</kbd> grid
+    </p>
+
+    <div class="mt-4 grid gap-6 border-t border-rule pt-6 sm:grid-cols-3">
       <ul class="label flex flex-wrap gap-x-6 gap-y-2">
         {socials.map((s) => (
           <li><a href={s.href} class="link-line" target="_blank" rel="noopener">{s.label}</a></li>
@@ -32,7 +37,6 @@ const year = new Date().getFullYear();
       <p class="label relative flex items-center gap-4 text-ink-faint sm:justify-center">
         &copy; {year} {site.fullName}
         <button type="button" class="link-line text-ink" data-term-open aria-label="Open terminal">&gt;_ terminal</button>
-        <span class="hidden lg:inline" title="Keyboard shortcuts">` term &middot; e print &middot; g grid</span>
         <MarginNote text={notes.terminal} arrow="down" tilt={-8} class="absolute -top-20 left-1/2 hidden md:flex" />
       </p>
       <p class="label sm:text-right">
@@ -43,6 +47,35 @@ const year = new Date().getFullYear();
 </footer>
 
 <style>
+  /* On paper the footer is a deliberate dark ink block; other modes are already dark */
+  :global(:root:not([data-mode])) .contact {
+    --color-paper: #141414;
+    --color-paper-deep: #1c1c1c;
+    --color-ink: #f2efe9;
+    --color-ink-soft: rgb(242 239 233 / 0.78);
+    --color-ink-faint: rgb(242 239 233 / 0.55);
+    --color-rule: rgb(242 239 233 / 0.18);
+    --color-accent: #ff6a3d;
+    color: var(--color-ink);
+  }
+  .contact__legend {
+    margin-bottom: 1rem;
+    font-size: 0.7rem;
+    opacity: 0.8;
+  }
+  .contact__legend :global(.keycap) {
+    background: transparent;
+    color: inherit;
+    cursor: default;
+  }
+  .contact__legend button.keycap {
+    cursor: pointer;
+  }
+  @media (hover: none) {
+    .contact__legend {
+      display: none;
+    }
+  }
   .contact :global(em) {
     color: var(--color-ink-faint);
   }

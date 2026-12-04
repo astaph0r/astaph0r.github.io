@@ -4,10 +4,9 @@ import '../styles/global.css';
 import { site } from '../data/site';
 import Terminal from '../components/Terminal.astro';
 import FilmFilters from '../components/FilmFilters.astro';
-import FilmBackdrop from '../components/FilmBackdrop.astro';
-import FilmRail from '../components/FilmRail.astro';
 import Enlarger from '../components/Enlarger.astro';
 import Blueprint from '../components/Blueprint.astro';
+import Keys from '../components/Keys.astro';
 
 interface Props {
   title?: string;
@@ -30,7 +29,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" />
-    <meta name="theme-color" content="#0b0908" />
+    <meta name="theme-color" content="#f2efe9" />
     <meta name="generator" content={Astro.generator} />
 
     <meta property="og:type" content="website" />
@@ -51,7 +50,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
         function applyMode() {
           try {
             var mode = localStorage.getItem('mode');
-            if (mode === 'darkroom' || mode === 'negative' || mode === 'paper') root.dataset.mode = mode;
+            if (mode === 'darkroom' || mode === 'negative') root.dataset.mode = mode; // 'paper' (or legacy 'projector') = no attribute
             var print = JSON.parse(localStorage.getItem('print') || 'null');
             if (print) {
               if (print.print && print.print !== 'as-shot') root.dataset.print = print.print;
@@ -75,12 +74,11 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? site.url);
   </head>
   <body>
     <FilmFilters />
-    <FilmBackdrop />
-    <FilmRail />
     <slot />
     <Terminal />
     <Enlarger />
     <Blueprint />
+    <Keys />
     <div class="grain" aria-hidden="true"></div>
 
     <script>

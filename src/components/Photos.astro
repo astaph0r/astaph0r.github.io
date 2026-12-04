@@ -1,9 +1,9 @@
 ---
 /**
- * Photos as a Super 8 strip. Scrolling pulls the strip sideways through a
- * projector gate: the frame in the gate is lit, the rest fall into shadow,
- * and the strip comes to rest on a whole frame.
- * Reduced motion: a plain horizontally scrollable strip.
+ * Photos as a film-advance strip: negative sleeves on a light table.
+ * The centre frame is flat and sharp; frames leaving it curl with halation
+ * and a warm light-leak fringe. The strip rests, then ratchets one frame.
+ * Reduced motion: a static contact sheet.
  */
 import { Image } from 'astro:assets';
 import FrameLabel from './FrameLabel.astro';
@@ -50,438 +50,424 @@ const tint = (photo: Photo, n: number) => {
     </div>
   </div>
 
-  <div class="reel" data-reel>
-    <!-- Projector light behind the gate -->
-    <div class="reel__lamp" aria-hidden="true"></div>
-
-    <div class="reel__weave" data-reel-weave>
-      <div class="reel__strip" data-reel-strip data-photo-grid>
-        <div class="reel__leader" aria-hidden="true">
-          <span class="label">Super 8 &#9656; Roll 01</span>
-          <span class="reel__punch"></span>
-          <span class="label">Start</span>
-        </div>
-
+  <!-- Film advance: a strip of negative sleeves. Desktop pins and ratchets one
+       frame at a time; mobile is a scroll-snap strip; reduced motion is a contact sheet. -->
+  <div class="strip" data-strip>
+    <div class="strip__viewport" data-strip-viewport role="region" aria-label="Photo strip, use left and right arrow keys to step through frames" aria-roledescription="carousel">
+      <div class="strip__track" data-strip-track>
         {photos.map((photo, i) => {
           const n = i + 1;
           const img = photoImage(photo);
           return (
-            <figure class="s8" data-s8 data-frame={`${pad(n)}A`} data-film={photo.film}>
-              <span class="s8__perf" aria-hidden="true"></span>
-              <div class="s8__window photos__media">
-                <div class="s8__inner" data-s8-inner>
+            <figure class="frame" data-frame-item data-frame={`${pad(n)}A`} data-film={photo.film}>
+              <div class="frame__card">
+                <div class="frame__window">
                   {img ? (
                     <Image
                       src={img}
                       alt={photo.alt}
                       widths={[480, 800, 1200]}
-                      sizes="(min-width: 768px) 40vw, 80vw"
+                      sizes="(min-width: 768px) 46vw, 74vw"
                       class="film-img h-full w-full object-cover"
                       data-stock={stockFor(photo.film)}
+                      draggable="false"
                     />
                   ) : photo.unsplash ? (
                     <img
                       src={unsplashUrl(photo.unsplash, 'landscape', 900)}
                       srcset={[500, 900, 1300].map((w) => `${unsplashUrl(photo.unsplash!, 'landscape', w)} ${w}w`).join(', ')}
-                      sizes="(min-width: 768px) 40vw, 80vw"
+                      sizes="(min-width: 768px) 46vw, 74vw"
                       alt={photo.alt}
                       loading="lazy"
                       decoding="async"
                       class="film-img h-full w-full object-cover"
                       data-stock={stockFor(photo.film)}
+                      draggable="false"
                     />
                   ) : (
-                    <div class="s8__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
+                    <div class="frame__placeholder" style={tint(photo, n)} role="img" aria-label={`Frame ${n}, photo to come`}>
                       <span class="label">Undeveloped</span>
                     </div>
                   )}
                 </div>
-                <span class="s8__shade" data-s8-shade aria-hidden="true"></span>
+                <!-- Curl effects: both stay at opacity 0 until JS curls the frame -->
+                <span class="frame__shade" aria-hidden="true"></span>
+                <span class="frame__leak" aria-hidden="true"></span>
               </div>
-              <figcaption class="s8__edge label">
-                <span><span class="s8__code">{pad(n)}A</span> &#9656; {photo.film}</span>
+              <figcaption class="frame__edge label">
+                <span><span class="frame__code">{pad(n)}A</span> &#9656; {photo.film}</span>
                 <span>{photo.place} {photo.year}</span>
               </figcaption>
             </figure>
           );
         })}
-
-        <div class="reel__leader reel__leader--tail" aria-hidden="true">
-          <span class="label">End of roll</span>
-          <span class="reel__punch"></span>
-          <span class="label">More scans coming</span>
-        </div>
       </div>
     </div>
-
-    <!-- The gate: corner marks round the projected frame, and a frame counter -->
-    <div class="reel__gate" aria-hidden="true">
-      <span></span><span></span><span></span><span></span>
-    </div>
-    <p class="reel__counter label" aria-hidden="true">
-      <span class="text-accent">&#9679;</span> Frame <span data-reel-count>01</span> / {pad(photos.length)}
+    <p class="strip__counter label" aria-hidden="true">
+      <span data-strip-count>01</span> / {pad(photos.length)}
     </p>
-  </div>
-
-  <!-- Loupe: hover a frame on desktop to inspect it up close -->
-  <div class="loupe" data-loupe aria-hidden="true">
-    <div class="loupe__lens" data-loupe-lens></div>
-    <p class="label loupe__read" data-loupe-read></p>
   </div>
 </section>
 
 <style>
-  /* Super 8 geometry: one perforation per frame on the top edge,
-     4:3 frames with rounded corners, edge printing along the bottom. */
-  .reel {
-    /* sized by height, but never so wide that a frame overflows a phone screen */
-    --strip-h: min(clamp(15rem, 56svh, 34rem), 82vw);
-    --fh: calc(var(--strip-h) * 0.68);
-    --fw: calc(var(--fh) * 4 / 3);
-    --gap: calc(var(--fw) * 0.09);
-    --cell: calc(var(--fw) + var(--gap));
-    position: relative;
-    display: flex;
-    align-items: center;
-    height: 100svh;
-    overflow-x: auto;
-    overflow-y: clip;
+  /* Default (no motion): a contact sheet, every frame flat and visible. */
+  .strip {
+    --padx: 0.6rem;
+    --pady: 1.15rem;
+    margin-top: 3rem;
+    padding-inline: var(--spacing-gutter);
+    max-width: var(--container-site);
+    margin-inline: auto;
   }
-  :global(html.motion) .reel {
-    overflow-x: clip;
+  .strip__track {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 2.5rem 1.5rem;
   }
-  .reel__lamp {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: calc(var(--fw) * 2.6);
-    height: calc(var(--strip-h) * 1.8);
-    transform: translate(-50%, -50%);
-    background: radial-gradient(closest-side, rgb(255 214 170 / 0.22), rgb(255 150 90 / 0.08) 55%, transparent);
-    pointer-events: none;
+  .strip__counter {
+    display: none;
   }
-  .reel__weave {
-    will-change: transform;
-  }
-  .reel__strip {
-    display: flex;
-    height: var(--strip-h);
-    width: max-content;
-    background-color: #070605;
-    border-block: 1px solid rgb(255 240 225 / 0.08);
-    box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.8);
-    will-change: transform;
-  }
-  .reel__leader {
-    position: relative;
-    flex: none;
-    width: max(0px, calc(50vw - var(--cell) / 2));
-    overflow: hidden;
-    white-space: nowrap;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    align-items: flex-end;
-    padding: calc(var(--strip-h) * 0.08) 2rem;
-    color: rgb(255 214 150 / 0.55);
-    /* leader is clear base with a faint orange cast and a few scratches */
-    background:
-      repeating-linear-gradient(90deg, transparent 0 37px, rgb(255 255 255 / 0.03) 37px 38px),
-      linear-gradient(rgb(70 34 14 / 0.55), rgb(40 20 10 / 0.55));
-  }
-  .reel__leader--tail {
-    align-items: flex-start;
-  }
-  .reel__punch {
-    width: calc(var(--strip-h) * 0.12);
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background-color: rgb(255 236 210 / 0.8);
-    box-shadow: 0 0 20px rgb(255 160 90 / 0.4);
+  .frame {
+    margin: 0;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
-  .s8 {
+  /* One negative sleeve: dark film base, two rows of small perforations,
+     a paper-coloured hole so they read on any theme. */
+  .frame__card {
     position: relative;
-    flex: none;
-    width: var(--cell);
-    height: 100%;
-    margin: 0;
-    padding: calc(var(--strip-h) * 0.15) calc(var(--gap) / 2) 0;
+    padding: var(--pady) var(--padx);
+    background-color: color-mix(in srgb, var(--color-ink) 90%, transparent);
+    border-radius: 2px;
   }
-  /* Perforation at the frame line: light from the lamp shines through */
-  .s8__perf {
+  .frame__card::before,
+  .frame__card::after {
+    content: '';
     position: absolute;
-    top: calc(var(--strip-h) * 0.035);
     left: 0;
-    width: calc(var(--fw) * 0.075);
-    height: calc(var(--strip-h) * 0.075);
-    transform: translateX(-50%);
-    border-radius: 3px;
-    background-color: rgb(255 238 214 / 0.82);
-    box-shadow: 0 0 12px rgb(255 170 100 / 0.35);
+    right: 0;
+    height: 0.38rem;
+    background: repeating-linear-gradient(90deg, var(--color-paper) 0 0.5rem, transparent 0.5rem 1.6rem) 0.7rem 0 / 100% 100% no-repeat;
+    opacity: 0.85;
   }
-  .s8__window {
-    position: relative;
-    width: var(--fw);
-    height: var(--fh);
-    border-radius: calc(var(--fw) * 0.045);
+  .frame__card::before {
+    top: 0.38rem;
+  }
+  .frame__card::after {
+    bottom: 0.38rem;
+  }
+  .frame__window {
+    aspect-ratio: 3 / 2;
     overflow: clip;
-    background-color: #1a1410;
+    background-color: var(--color-paper-deep);
   }
-  .s8__inner {
-    position: absolute;
-    inset: 0 -8%;
-    will-change: transform;
-  }
-  .s8__shade {
-    position: absolute;
-    inset: 0;
-    background-color: #050403;
-    opacity: 0.55;
-    pointer-events: none;
-  }
-  .s8__edge {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-top: calc(var(--strip-h) * 0.035);
-    font-size: clamp(0.5625rem, 0.5rem + 0.2vw, 0.6875rem);
-    color: rgb(255 196 120 / 0.75);
-    white-space: nowrap;
-    text-shadow: none;
-  }
-  .s8__code {
-    color: var(--color-accent);
-  }
-  .s8__placeholder {
+  .frame__placeholder {
     display: flex;
     height: 100%;
     align-items: flex-end;
     padding: 0.75rem;
-    color: rgb(255 255 255 / 0.75);
+    color: rgb(255 255 255 / 0.8);
   }
-
-  .reel__gate {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: calc(var(--fw) + 1.5rem);
-    height: calc(var(--fh) + 1.5rem);
-    /* the frame window sits just above the strip's centre */
-    transform: translate(-50%, calc(-50% - var(--strip-h) * 0.01));
-    pointer-events: none;
-  }
-  .reel__gate span {
-    position: absolute;
-    width: 1.1rem;
-    height: 1.1rem;
-    border: 0 solid rgb(255 236 210 / 0.7);
-  }
-  .reel__gate span:nth-child(1) {
-    top: 0;
-    left: 0;
-    border-width: 1px 0 0 1px;
-  }
-  .reel__gate span:nth-child(2) {
-    top: 0;
-    right: 0;
-    border-width: 1px 1px 0 0;
-  }
-  .reel__gate span:nth-child(3) {
-    bottom: 0;
-    left: 0;
-    border-width: 0 0 1px 1px;
-  }
-  .reel__gate span:nth-child(4) {
-    bottom: 0;
-    right: 0;
-    border-width: 0 1px 1px 0;
-  }
-  .reel__counter {
-    position: absolute;
-    left: 50%;
-    bottom: max(1.5rem, calc(50svh - var(--strip-h) / 2 - 3rem));
-    transform: translateX(-50%);
-    color: var(--color-ink-soft);
-    font-variant-numeric: tabular-nums;
-  }
-  /* Without motion the strip just scrolls sideways; no gate needed */
-  :global(html:not(.motion)) .reel__gate,
-  :global(html:not(.motion)) .reel__counter {
-    display: none;
-  }
-  :global(html:not(.motion)) .s8__shade {
-    opacity: 0;
-  }
-
-  /* Frames are printed through the SVG film filters (FilmFilters.astro) */
-
-  .loupe {
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 65;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-  }
-  .loupe.is-on {
-    opacity: 1;
-  }
-  .loupe.is-on .loupe__lens {
-    transform: scale(1);
-  }
-  .loupe__lens {
-    width: 13rem;
-    height: 13rem;
-    margin: -6.5rem 0 0 -6.5rem;
-    border-radius: 50%;
-    border: 2px solid var(--color-ink);
-    background-color: var(--color-paper-deep);
-    background-repeat: no-repeat;
-    box-shadow:
-      0 0 0 6px color-mix(in srgb, var(--color-paper) 70%, transparent),
-      0 20px 50px -10px rgb(0 0 0 / 0.5);
-    position: relative;
-    overflow: hidden;
-    transform: scale(0.6);
-    transition: transform 0.35s var(--ease-expo);
-  }
-  /* Coarser grain inside the lens: at this size you start to see the dye clouds */
-  .loupe__lens::after {
-    content: "";
+  /* Brightness dips on curl without touching the SVG film filter on the image */
+  .frame__shade,
+  .frame__leak {
     position: absolute;
     inset: 0;
-    opacity: calc(0.22 * var(--grain, 1));
-    mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
   }
-  .loupe__read {
-    position: absolute;
-    top: 7rem;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 0.2rem 0.45rem;
+  .frame__shade {
     background-color: var(--color-ink);
-    color: var(--color-paper);
+    opacity: calc(var(--c, 0) * 0.2);
+  }
+  /* Light leak: warm fringe at the outer edge, only as strong as the curl.
+     --s is +1 for frames right of centre, -1 for left (flips the gradient). */
+  .frame__leak {
+    background: linear-gradient(90deg, transparent 52%, rgb(255 150 70 / 0.45) 80%, rgb(255 90 40 / 0.9));
+    mix-blend-mode: screen;
+    transform: scaleX(var(--s, 1));
+    opacity: calc(var(--c, 0) * 0.85);
+  }
+  .frame__edge {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.6rem;
+    color: var(--color-ink-soft);
+    font-size: clamp(0.5625rem, 0.5rem + 0.2vw, 0.6875rem);
     white-space: nowrap;
   }
-  @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
-    .photos__media {
-      cursor: none;
+  .frame__code {
+    color: var(--color-accent);
+  }
+
+  /* ---- Motion: one strip, sized by the card ---- */
+  :global(html.motion) .strip {
+    --fw: min(74vw, 22rem);
+    --cw: calc(var(--fw) + var(--padx) * 2);
+    --gap: 1rem;
+    padding-inline: 0;
+    max-width: none;
+  }
+  :global(html.motion) .strip__viewport {
+    /* scroll-snap strip on small screens; contained so the page never overflows */
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    padding-block: 3rem 1.5rem;
+    overscroll-behavior-x: contain;
+  }
+  :global(html.motion) .strip__viewport::-webkit-scrollbar {
+    display: none;
+  }
+  :global(html.motion) .strip__track {
+    display: flex;
+    gap: var(--gap);
+    width: max-content;
+    position: relative;
+    padding-inline: calc(50% - var(--cw) / 2);
+  }
+  :global(html.motion) .frame {
+    flex: none;
+    width: var(--cw);
+    scroll-snap-align: center;
+    /* keeps the hinged-edge transform smooth */
+    backface-visibility: hidden;
+  }
+  /* Glow is part of the curl: halation round the lifted edge */
+  :global(html.motion) .frame__card {
+    box-shadow: calc(var(--s, 1) * 16px * var(--c, 0)) 0 calc(44px * var(--c, 0)) rgb(255 120 50 / calc(var(--c, 0) * 0.32));
+  }
+  :global(html.motion) .strip__counter {
+    display: block;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink-soft);
+  }
+
+  @media (min-width: 768px) {
+    :global(html.motion) .strip {
+      --fw: min(46vw, 84svh, 52rem);
+      --gap: 1.25rem;
+      height: 100svh;
+      margin-top: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow-x: clip;
+    }
+    :global(html.motion) .strip__viewport {
+      /* pinned: the track is moved by script, and the pointer drags it */
+      overflow: visible;
+      scroll-snap-type: none;
+      padding-block: 1rem 1.5rem;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    :global(html.motion) .frame {
+      scroll-snap-align: none;
     }
   }
 </style>
 
 <script>
-  import { gsap, onPage } from '../scripts/motion/core';
-  import { stockById, type StockId } from '../scripts/film/model';
+  import { gsap, ScrollTrigger, onPage, getLenis } from '../scripts/motion/core';
+  import { isTyping } from '../scripts/film/state';
 
-  onPage(({ motion, desktop }) => {
+  // Film advance numbers, kept together so they are easy to tune
+  const MAX_ANGLE = 58; // deg, frames two or more away
+  const NEAR_ANGLE = 38; // deg, the frame next to centre
+  const DEPTH = 90; // px pushed back per frame of distance (capped at 2)
+  const ADVANCE = { duration: 0.42, ease: 'power4.out' }; // fast attack, like a lever
+  const DRAG_PX = 48;
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  /**
+   * Curl one frame by its signed distance `d` (in frames) from centre.
+   * Centre stays flat. The hinge sits on the inner edge so the outer edge
+   * folds away, like film lifting off a light table.
+   */
+  function curl(frame: HTMLElement, d: number) {
+    const k = Math.min(Math.abs(d), 2);
+    const side = d < 0 ? -1 : 1;
+    if (k < 0.001) {
+      frame.style.transform = '';
+      frame.style.setProperty('--c', '0');
+      return;
+    }
+    const angle = k <= 1 ? NEAR_ANGLE * k : NEAR_ANGLE + (MAX_ANGLE - NEAR_ANGLE) * (k - 1);
+    frame.style.transformOrigin = side > 0 ? '0% 50%' : '100% 50%';
+    frame.style.transform = `perspective(1400px) translateZ(${-k * DEPTH}px) rotateY(${side * angle}deg) scale(${1 - k * 0.04})`;
+    frame.style.setProperty('--c', String(Math.min(1, k)));
+    frame.style.setProperty('--s', String(side));
+  }
+
+  onPage(({ motion }) => {
     const section = document.querySelector<HTMLElement>('[data-photos]');
-    const reel = section?.querySelector<HTMLElement>('[data-reel]');
-    const strip = section?.querySelector<HTMLElement>('[data-reel-strip]');
-    const weave = section?.querySelector<HTMLElement>('[data-reel-weave]');
-    const count = section?.querySelector<HTMLElement>('[data-reel-count]');
-    if (!section || !reel || !strip || !weave) return;
-    const cleanups: Array<() => void> = [];
+    const stage = section?.querySelector<HTMLElement>('[data-strip]');
+    const viewport = section?.querySelector<HTMLElement>('[data-strip-viewport]');
+    const track = section?.querySelector<HTMLElement>('[data-strip-track]');
+    const countEl = section?.querySelector<HTMLElement>('[data-strip-count]');
+    if (!motion || !section || !stage || !viewport || !track) return; // reduced motion: static contact sheet
+    const frames = Array.from(track.querySelectorAll<HTMLElement>('[data-frame-item]'));
+    const total = frames.length;
+    if (total < 2) return;
 
-    if (motion) {
-      const frames = gsap.utils.toArray<HTMLElement>('[data-s8]', strip);
-      const shades = frames.map((f) => gsap.quickSetter(f.querySelector('[data-s8-shade]')!, 'opacity'));
-      const drift = frames.map((f) => gsap.quickSetter(f.querySelector('[data-s8-inner]')!, 'xPercent'));
-      let active = -1;
+    let index = 0;
+    const announce = (i: number) => {
+      index = i;
+      if (countEl) countEl.textContent = pad(i + 1);
+      document.dispatchEvent(new CustomEvent('photos:advance', { detail: { index: i, total } }));
+    };
+    const stageVisible = () => {
+      const r = stage.getBoundingClientRect();
+      const seen = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      return seen > Math.min(r.height, innerHeight) * 0.5;
+    };
+    const reset = () => {
+      track.style.transform = '';
+      frames.forEach((f) => {
+        f.style.transform = '';
+        f.style.transformOrigin = '';
+        f.style.removeProperty('--c');
+        f.style.removeProperty('--s');
+      });
+    };
 
-      // Light the frame in the gate, shade the rest, and drift each image
-      // against the direction of travel inside its window.
-      const project = () => {
-        const mid = innerWidth / 2;
+    // Two modes, swapped live if the window crosses 768px
+    const mm = gsap.matchMedia();
+
+    // Desktop: pin, rest, then ratchet
+    mm.add('(min-width: 768px)', () => {
+      const pos = { v: 0 }; // fractional frame position, tweened between whole frames
+      let cell = 0;
+      const render = () => {
+        track.style.transform = `translate3d(${-pos.v * cell}px,0,0)`;
+        frames.forEach((f, i) => curl(f, i - pos.v));
+      };
+      const measure = () => {
+        cell = frames[1].offsetLeft - frames[0].offsetLeft;
+      };
+      const advance = (i: number) => {
+        if (i === index) return;
+        announce(i);
+        gsap.to(pos, { v: i, ...ADVANCE, overwrite: true, onUpdate: render });
+      };
+
+      // About 0.6 viewport of scroll per frame. Progress is quantised to whole
+      // frames, so the strip holds still through a slice and snaps at its end.
+      const st = ScrollTrigger.create({
+        trigger: stage,
+        start: 'top top',
+        end: () => `+=${total * innerHeight * 0.6}`,
+        pin: true,
+        invalidateOnRefresh: true,
+        onRefresh: (self) => {
+          measure();
+          index = Math.min(total - 1, Math.floor(self.progress * total));
+          pos.v = index;
+          if (countEl) countEl.textContent = pad(index + 1);
+          render();
+        },
+        onUpdate: (self) => advance(Math.min(total - 1, Math.floor(self.progress * total))),
+      });
+
+      // Keep scroll and frame in sync: stepping moves scroll to the middle of that frame's slice
+      const goTo = (i: number) => {
+        const y = st.start + ((i + 0.5) / total) * (st.end - st.start);
+        const lenis = getLenis();
+        if (lenis) lenis.scrollTo(y, { immediate: true, force: true });
+        else window.scrollTo(0, y);
+        advance(i);
+      };
+
+      const onKey = (e: KeyboardEvent) => {
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || isTyping(e) || !stageVisible()) return;
+        const next = index + (e.key === 'ArrowRight' ? 1 : -1);
+        if (next < 0 || next >= total) return; // at the ends, leave the key alone
+        e.preventDefault();
+        goTo(next);
+      };
+      document.addEventListener('keydown', onKey);
+
+      // Drag or swipe: one frame per gesture
+      let startX: number | null = null;
+      const onDown = (e: PointerEvent) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        startX = e.clientX;
+      };
+      const onMove = (e: PointerEvent) => {
+        if (startX === null || Math.abs(e.clientX - startX) < DRAG_PX) return;
+        const next = index + (e.clientX < startX ? 1 : -1);
+        startX = null;
+        if (next >= 0 && next < total) goTo(next);
+      };
+      const onUp = () => (startX = null);
+      viewport.addEventListener('pointerdown', onDown);
+      viewport.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+
+      return () => {
+        document.removeEventListener('keydown', onKey);
+        viewport.removeEventListener('pointerdown', onDown);
+        viewport.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        gsap.killTweensOf(pos);
+        st.kill();
+        reset();
+      };
+    });
+
+    // Mobile: native scroll-snap, curl driven by each frame's distance from centre
+    mm.add('(max-width: 767px)', () => {
+      let raf = 0;
+      const update = () => {
+        raf = 0;
+        const mid = viewport.scrollLeft + viewport.clientWidth / 2;
         let best = 0;
         let bestD = Infinity;
         frames.forEach((f, i) => {
-          const r = f.getBoundingClientRect();
-          const d = (r.left + r.width / 2 - mid) / r.width; // in frames from the gate
-          const ad = Math.abs(d);
-          shades[i](Math.min(0.62, ad * 0.55));
-          drift[i](gsap.utils.clamp(-6, 6, d * -4));
-          if (ad < bestD) {
-            bestD = ad;
+          const d = (f.offsetLeft + f.offsetWidth / 2 - mid) / (f.offsetWidth + 16);
+          curl(f, d);
+          if (Math.abs(d) < bestD) {
+            bestD = Math.abs(d);
             best = i;
           }
         });
-        if (best !== active && count) {
-          active = best;
-          count.textContent = String(best + 1).padStart(2, '0');
-        }
+        if (best !== index) announce(best);
       };
-
-      const distance = () => strip.scrollWidth - innerWidth;
-      gsap.to(strip, {
-        x: () => -distance(),
-        ease: 'none',
-        onUpdate: project,
-        scrollTrigger: {
-          trigger: reel,
-          start: 'top top',
-          end: () => `+=${distance() * 1.1}`,
-          pin: true,
-          scrub: 0.8,
-          // Like a projector, come to rest on a whole frame, never between two
-          snap: { snapTo: 1 / Math.max(1, frames.length - 1), duration: { min: 0.2, max: 0.5 }, delay: 0.08, ease: 'power2.inOut' },
-          invalidateOnRefresh: true,
-          onRefresh: project,
-        },
-      });
-      project();
-
-    }
-
-    // Loupe (desktop, fine pointer only)
-    const loupe = section.querySelector<HTMLElement>('[data-loupe]');
-    const lens = loupe?.querySelector<HTMLElement>('[data-loupe-lens]');
-    const read = loupe?.querySelector<HTMLElement>('[data-loupe-read]');
-    if (desktop && loupe && lens && read && matchMedia('(hover: hover) and (pointer: fine)').matches) {
-      const ZOOM = 3;
-      const x = gsap.quickTo(loupe, 'x', { duration: 0.25, ease: 'power3.out' });
-      const y = gsap.quickTo(loupe, 'y', { duration: 0.25, ease: 'power3.out' });
-      let current: HTMLImageElement | null = null;
-
-      const onMove = (e: PointerEvent) => {
-        const img = (e.target as Element).closest('.photos__media')?.querySelector<HTMLImageElement>('img.film-img');
-        if (!img) {
-          loupe.classList.remove('is-on');
-          current = null;
-          return;
-        }
-        if (img !== current) {
-          current = img;
-          const fig = img.closest<HTMLElement>('figure');
-          lens.style.backgroundImage = `url("${img.currentSrc || img.src}")`;
-          lens.style.filter = getComputedStyle(img).filter;
-          const print = document.documentElement.dataset.print;
-          read.textContent = `${fig?.dataset.frame ?? ''} · ${ZOOM}× · ${print ? `printed on ${stockById[print as StockId]?.name}` : (fig?.dataset.film ?? '')}`;
-          loupe.classList.add('is-on');
-        }
-        const r = img.getBoundingClientRect();
-        const size = lens.offsetWidth;
-        lens.style.backgroundSize = `${r.width * ZOOM}px ${r.height * ZOOM}px`;
-        lens.style.backgroundPosition = `${-((e.clientX - r.left) * ZOOM - size / 2)}px ${-((e.clientY - r.top) * ZOOM - size / 2)}px`;
-        x(e.clientX);
-        y(e.clientY);
+      const queue = () => {
+        if (!raf) raf = requestAnimationFrame(update);
       };
-      const onLeave = () => {
-        loupe.classList.remove('is-on');
-        current = null;
-      };
-      strip.addEventListener('pointermove', onMove);
-      strip.addEventListener('pointerleave', onLeave);
-      cleanups.push(() => {
-        strip.removeEventListener('pointermove', onMove);
-        strip.removeEventListener('pointerleave', onLeave);
-        loupe.classList.remove('is-on');
-      });
-    }
+      update();
+      viewport.addEventListener('scroll', queue, { passive: true });
+      window.addEventListener('resize', queue);
 
-    return () => cleanups.forEach((fn) => fn());
+      // Arrow keys also step the snap strip (tablets with keyboards, narrow windows)
+      const onKey = (e: KeyboardEvent) => {
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || isTyping(e) || !stageVisible()) return;
+        const next = index + (e.key === 'ArrowRight' ? 1 : -1);
+        if (next < 0 || next >= total) return;
+        e.preventDefault();
+        const f = frames[next];
+        viewport.scrollTo({ left: f.offsetLeft + f.offsetWidth / 2 - viewport.clientWidth / 2, behavior: 'smooth' });
+      };
+      document.addEventListener('keydown', onKey);
+
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+        viewport.removeEventListener('scroll', queue);
+        window.removeEventListener('resize', queue);
+        document.removeEventListener('keydown', onKey);
+        reset();
+      };
+    });
+
+    return () => mm.revert();
   });
 </script>

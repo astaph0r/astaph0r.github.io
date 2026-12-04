@@ -19,7 +19,7 @@ const { roll } = now;
   <div class="container-site grid gap-12 md:grid-cols-12 md:gap-8">
     <div class="md:col-span-4">
       <FrameLabel n={6}>Now</FrameLabel>
-      <h2 class="mt-6 font-serif text-h2" data-reveal="lines">Right <em>now</em></h2>
+      <h2 class="mt-6 font-display text-h2" data-reveal="lines">Right <em>now</em></h2>
       <p class="label mt-6 text-ink-faint">Updated {updated}</p>
     </div>
 
@@ -28,7 +28,7 @@ const { roll } = now;
         {items.map((item) => (
           <div class="border-t border-rule pt-4">
             <dt class="label text-ink-soft">{item.label}</dt>
-            <dd class="mt-3 font-serif text-[1.625rem] leading-tight">{item.value}</dd>
+            <dd class="mt-3 font-display text-[1.625rem] leading-tight">{item.value}</dd>
           </div>
         ))}
       </dl>
@@ -45,7 +45,7 @@ const { roll } = now;
           ))}
         </ol>
         <p class="mt-4 flex items-baseline gap-2">
-          <span class="font-serif text-h3">{roll.shot}</span>
+          <span class="font-display text-h3">{roll.shot}</span>
           <span class="label text-ink-soft">/ {roll.of} frames shot</span>
         </p>
       </div>

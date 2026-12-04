@@ -7,7 +7,7 @@ import { background, experience } from '../data/site';
   <div class="container-site">
     <div class="grid gap-6 md:grid-cols-12">
       <FrameLabel n={3} class="md:col-span-4">Experience</FrameLabel>
-      <h2 class="font-serif text-h2 md:col-span-8" data-reveal="lines">Where I&rsquo;ve <em>worked</em></h2>
+      <h2 class="font-display text-h2 md:col-span-8" data-reveal="lines">Where I&rsquo;ve <em>worked</em></h2>
     </div>
 
     <ol class="mt-16 md:mt-24">
@@ -18,7 +18,7 @@ import { background, experience } from '../data/site';
             {role.start} &mdash; {role.end ?? 'Now'}
           </p>
           <div class="md:col-span-4" data-reveal="fade" data-reveal-delay="0.05">
-            <h3 class="font-serif text-h3">{role.title}</h3>
+            <h3 class="font-display text-h3">{role.title}</h3>
             <p class="mt-2 text-ink-soft">{role.company}</p>
           </div>
           <div class="md:col-span-4 md:pt-2" data-reveal="fade" data-reveal-delay="0.1">

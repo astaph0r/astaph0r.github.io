@@ -178,7 +178,7 @@ const data = {
             'socials           elsewhere on the internet',
             'darkroom          safelight on / off',
             'negative          view the page as a negative',
-            'paper             lights on: the page as a print',
+            'paper             back to normal paper',
             'stock <name>      re-print photos on a film stock',
             'expose <ev>       print exposure, -2 to +2 stops',
             'enlarger          open the print controls (E)',
@@ -213,18 +213,17 @@ const data = {
         print(data.socials.map((s) => `<a class="hl" href="${escape(s.href)}" target="_blank" rel="noopener">${escape(s.label)}</a>`).join('  ')),
       darkroom: ([arg]) => {
         const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'darkroom';
-        setMode(on ? 'darkroom' : 'projector');
-        print(on ? 'safelight on. mind the chemicals.' : 'lights on. your prints are safe.');
+        setMode(on ? 'darkroom' : 'paper');
+        print(on ? 'safelight on. mind the chemicals.' : 'lights on. back to paper.');
       },
       negative: ([arg]) => {
         const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'negative';
-        setMode(on ? 'negative' : 'projector');
+        setMode(on ? 'negative' : 'paper');
         print(on ? 'holding the page up to the light. orange mask and all.' : 'printed back to positive.');
       },
-      paper: ([arg]) => {
-        const on = arg === 'off' ? false : arg === 'on' ? true : getMode() !== 'paper';
-        setMode(on ? 'paper' : 'projector');
-        print(on ? 'lights on. a contact print, ink on paper.' : 'lights off. back to the projector.');
+      paper: () => {
+        setMode('paper');
+        print('back to paper.');
       },
       stock: ([arg]) => {
         const current = getSettings().print;
@@ -265,8 +264,8 @@ const data = {
       blueprint: () => commands.grid([]),
       reset: () => {
         resetSettings();
-        setMode('projector');
-        print('neutral print, projector on.');
+        setMode('paper');
+        print('neutral print, back to paper.');
       },
       develop: () => {
         const { shot, of } = data.now.roll;

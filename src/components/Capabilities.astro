@@ -7,7 +7,7 @@ import { bands, capabilities } from '../data/site';
   <!-- Two bands of large type that slide in opposite directions with scroll -->
   <div class="space-y-2 md:space-y-4" aria-hidden="true">
     {bands.map((words, i) => (
-      <div class="cap__band font-serif text-display" data-band={i % 2 === 0 ? 'left' : 'right'}>
+      <div class="cap__band font-display text-display" data-band={i % 2 === 0 ? 'left' : 'right'}>
         {[...words, ...words].map((w, j) => (
           <span class:list={['cap__word', { italic: j % 2 === 1 }]}>
             {w}<span class="cap__sep">&#10035;</span>
