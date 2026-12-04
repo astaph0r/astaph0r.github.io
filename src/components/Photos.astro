@@ -798,7 +798,7 @@ const collage = layerSpec.map((spec, li) => {
   import { gsap, ScrollTrigger, onPage, getLenis } from '../scripts/motion/core';
   import { getSettings, isTyping, subscribe } from '../scripts/film/state';
   import { stockFor } from '../scripts/film/model';
-  import { createRenderer, idle, makeGrainTile, makeRippleAssets, MASK_STEPS, printKey, type FrameStills } from '../scripts/film/develop';
+  import { createRenderer, idle, makeGrainTile, makeRippleAssets, printKey, type FrameStills } from '../scripts/film/develop';
 
   const ADVANCE = { duration: 0.42, ease: 'power4.out' }; // fast attack, like a lever
   const DRAG_PX = 48;
@@ -1036,7 +1036,6 @@ const collage = layerSpec.map((spec, li) => {
 
     // ---- Stage 05, per frame: a noise-threshold dissolve from the cached print ----
     const dis = new Map<number, Dissolve>();
-    let scratch: HTMLCanvasElement | null = null;
     let run: { i: number; raf: number; t0: number; u0: number } | null = null;
 
     const ensure = (i: number, s: FrameStills): Dissolve => {
@@ -1062,31 +1061,17 @@ const collage = layerSpec.map((spec, li) => {
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(s.bitmap, 0, 0, w, h);
       if (u >= 1) return;
+      // A straight, soft-edged sweep from left to right: the print's edge
+      // travels across the frame with a wide feather, so it reads as one calm line.
       const t = easeInOut(u);
-      const at = t * (MASK_STEPS - 1);
-      const a = Math.min(MASK_STEPS - 2, Math.floor(at));
-      const f = at - a;
-      const m0 = s.masks[a];
-      if (!scratch) scratch = document.createElement('canvas');
-      if (scratch.width !== m0.width || scratch.height !== m0.height) {
-        scratch.width = m0.width;
-        scratch.height = m0.height;
-      }
-      const sx = scratch.getContext('2d')!;
-      sx.globalCompositeOperation = 'source-over';
-      sx.clearRect(0, 0, scratch.width, scratch.height);
-      sx.globalCompositeOperation = 'lighter';
-      sx.globalAlpha = 1 - f;
-      sx.drawImage(m0, 0, 0);
-      sx.globalAlpha = f;
-      sx.drawImage(s.masks[a + 1], 0, 0);
-      sx.globalAlpha = 1;
-      // the noise field drifts a little as it goes: the edge flows
-      const S = 1.12;
-      const dx = -((S - 1) / 2) * w + (t - 0.5) * 0.05 * w;
-      const dy = -((S - 1) / 2) * h + (0.5 - t) * 0.035 * h;
+      const feather = 0.45 * w;
+      const edge = -feather + t * (w + feather); // fully covered at t = 1
+      const g = ctx.createLinearGradient(edge, 0, edge + feather, 0);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalCompositeOperation = 'destination-in';
-      ctx.drawImage(scratch, dx, dy, w * S, h * S);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
       ctx.globalCompositeOperation = 'source-over';
     };
     const stopRun = () => {

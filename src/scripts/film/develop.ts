@@ -184,7 +184,7 @@ export function printKey(film: StockId, s: PrintSettings) {
   return [s.print === 'as-shot' ? film : s.print, s.ev, s.y, s.m, s.halation ?? 'd'].join('|');
 }
 
-// ---- Value noise, for the dissolve masks ----
+// ---- Value noise, for the developer ripple ----
 const h2 = (x: number, y: number, s: number) => {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 2147483647);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -198,65 +198,6 @@ function vnoise(x: number, y: number, s: number) {
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 
-/** Dissolve masks: threshold ladder over (noise + luminance), so shadows convert first. */
-async function buildMasks(bitmap: ImageBitmap, seed: number): Promise<ImageBitmap[]> {
-  const mw = 192;
-  const mh = Math.max(8, Math.round((mw * bitmap.height) / bitmap.width));
-  const c = document.createElement('canvas');
-  c.width = mw;
-  c.height = mh;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  x.drawImage(bitmap, 0, 0, mw, mh);
-  const px = x.getImageData(0, 0, mw, mh).data;
-  // soften luminance so the dissolve edge follows the picture's forms, not its pixels
-  const lum = new Float32Array(mw * mh);
-  for (let k = 0; k < lum.length; k++) lum[k] = (0.2126 * px[k * 4] + 0.7152 * px[k * 4 + 1] + 0.0722 * px[k * 4 + 2]) / 255;
-  const tmp = new Float32Array(lum.length);
-  for (let pass = 0; pass < 3; pass++) {
-    for (let j = 0; j < mh; j++)
-      for (let i = 0; i < mw; i++) {
-        let a = 0;
-        for (let d = -4; d <= 4; d++) a += lum[j * mw + Math.min(mw - 1, Math.max(0, i + d))];
-        tmp[j * mw + i] = a / 9;
-      }
-    for (let j = 0; j < mh; j++)
-      for (let i = 0; i < mw; i++) {
-        let a = 0;
-        for (let d = -4; d <= 4; d++) a += tmp[Math.min(mh - 1, Math.max(0, j + d)) * mw + i];
-        lum[j * mw + i] = a / 9;
-      }
-  }
-  const F = new Float32Array(mw * mh);
-  let lo = Infinity, hi = -Infinity;
-  for (let j = 0; j < mh; j++) {
-    for (let i = 0; i < mw; i++) {
-      const k = j * mw + i;
-      const L = lum[k];
-      const u = (i / mw) * 5.5, v = (j / mh) * 5.5 * (mh / mw) * (mw / mh);
-      const n = vnoise(u, v, seed) * 0.55 + vnoise(u * 2.1, v * 2.1, seed + 7) * 0.3 + vnoise(u * 4.3, v * 4.3, seed + 13) * 0.15;
-      const f = n * 0.64 + L * 0.36;
-      F[k] = f;
-      if (f < lo) lo = f;
-      if (f > hi) hi = f;
-    }
-  }
-  const range = hi - lo || 1;
-  const e = 0.14;
-  const out: ImageBitmap[] = [];
-  const data = new ImageData(mw, mh);
-  for (let s = 0; s < MASK_STEPS; s++) {
-    const tau = -e + ((1 + 2 * e) * s) / (MASK_STEPS - 1);
-    for (let k = 0; k < F.length; k++) {
-      const f = (F[k] - lo) / range;
-      const t = Math.min(1, Math.max(0, (f - (tau - e)) / (2 * e)));
-      const a = 1 - smooth(t);
-      data.data[k * 4] = data.data[k * 4 + 1] = data.data[k * 4 + 2] = 255;
-      data.data[k * 4 + 3] = Math.round(a * 255);
-    }
-    out.push(await createImageBitmap(data));
-  }
-  return out;
-}
 
 export function createRenderer(): Renderer {
   let canvas: HTMLCanvasElement | null = null;
@@ -412,7 +353,7 @@ export function createRenderer(): Renderer {
         tex = null;
         const bitmap = await createImageBitmap(blobs.positive!);
         await idle();
-        const masks = await buildMasks(bm, seed);
+        const masks: ImageBitmap[] = []; // the reveal is now a linear sweep: no dissolve masks needed
         bm.close();
         const u = (n: string) => {
           const url = URL.createObjectURL(blobs[n]!);
