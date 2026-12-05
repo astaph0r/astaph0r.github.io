@@ -492,8 +492,50 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
     let started = false; // the section has come into view: frames may develop
     let viewOpen = false;
     let dead = false;
+    let dragging = false;
     const developed = new Set<number>();
     const timelines = new Map<number, gsap.core.Timeline>();
+
+    // ---- Background work: one job at a time, in idle time, never while the disc is turning ----
+    const pending: (() => Promise<unknown>)[] = [];
+    let pumping = false;
+    const idle = () =>
+      new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 800 }) : setTimeout(r, 60)));
+    async function pump() {
+      if (pumping) return;
+      pumping = true;
+      while (pending.length && !dead) {
+        await idle();
+        if (gsap.isTweening(disc) || dragging) {
+          await new Promise((r) => setTimeout(r, 120));
+          continue;
+        }
+        await pending.shift()!().catch(() => {});
+      }
+      pumping = false;
+    }
+    const later = (fn: () => Promise<unknown>) => {
+      pending.push(fn);
+      pump();
+    };
+
+    // ---- Prints: only the current one and its neighbours load their (large) images ----
+    const printImgs = sheets.map((sh) => sh.querySelector<HTMLImageElement>('.sheet__img')!);
+    printImgs.forEach((im, i) => {
+      if (i === 0) return;
+      im.dataset.srcset = im.getAttribute('srcset') ?? '';
+      im.dataset.src = im.getAttribute('src') ?? '';
+      im.removeAttribute('srcset');
+      im.removeAttribute('src');
+    });
+    function arm(i: number) {
+      const im = printImgs[i];
+      if (!im?.dataset.src) return;
+      if (im.dataset.srcset) im.setAttribute('srcset', im.dataset.srcset);
+      im.setAttribute('src', im.dataset.src);
+      delete im.dataset.src;
+      delete im.dataset.srcset;
+    }
 
     // ---- Stills: baked off-screen by the same renderer as the strip, one frame at a time ----
     const rend = createRenderer();
@@ -547,8 +589,9 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       if (developed.has(k)) return;
       developed.add(k);
       if (!animate || !motion) {
-        await bake(k);
-        gsap.set(layer(k, 'neg'), { opacity: 1 });
+        const show = () => bake(k).then(() => gsap.set(layer(k, 'neg'), { opacity: 1 }));
+        if (motion) later(show);
+        else await show();
         return;
       }
       // the drop lands straight away; the image waits for its stills
@@ -603,29 +646,41 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
 
     let shown = -1;
     let sweep: gsap.core.Tween | null = null;
+    let showing = -1; // the print that is actually on screen
     async function showPrint(i: number) {
       if (i === shown) return;
-      const out = sheets[shown];
+      shown = i;
+      arm(i);
       const inn = sheets[i];
       const neg = inn.querySelector<HTMLElement>('.sheet__neg')!;
-      if (out) {
-        gsap.to(out, { opacity: 0, y: 10, duration: motion ? 0.35 : 0, ease: 'power2.in', onComplete: () => out.classList.remove('is-on') });
-        out.setAttribute('aria-hidden', 'true');
-        out.querySelector('button')!.tabIndex = -1;
-      }
-      shown = i;
-      sweep?.kill();
-      if (!motion) {
-        gsap.set(neg, { '--sw': 1 });
-      } else {
-        gsap.set(neg, { '--sw': 0 });
+      if (motion) {
+        // the old print stays up while the new one's negative is made, so there is no blank gap
         await bakePrintNeg(i);
         if (dead || shown !== i) return;
       }
+      const out = showing !== i ? sheets[showing] : undefined;
+      showing = i;
+      if (out) {
+        const was = Number(out.dataset.sheet);
+        gsap.to(out, {
+          opacity: 0,
+          y: 10,
+          duration: motion ? 0.35 : 0,
+          ease: 'power2.in',
+          overwrite: true,
+          onComplete: () => {
+            if (showing !== was) out.classList.remove('is-on');
+          },
+        });
+        out.setAttribute('aria-hidden', 'true');
+        out.querySelector('button')!.tabIndex = -1;
+      }
+      sweep?.kill();
+      gsap.set(neg, { '--sw': motion ? 0 : 1 });
       inn.classList.add('is-on');
       inn.setAttribute('aria-hidden', 'false');
       inn.querySelector('button')!.tabIndex = 0;
-      gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, ease: 'power2.out' });
+      gsap.fromTo(inn, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: motion ? 0.5 : 0, ease: 'power2.out', overwrite: true });
       if (motion) sweep = gsap.to(neg, { '--sw': 1, duration: 0.8, delay: 0.3, ease: 'sine.inOut' });
     }
 
@@ -636,9 +691,11 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       index = Math.max(0, Math.min(last, i));
       // frames that went past the gate on the way are developed too, without the show
       if (started) for (let k = Math.min(prev, index) + 1; k < Math.max(prev, index); k++) develop(k, false);
-      const dur = animate && motion ? 0.8 : 0;
-      gsap.to(disc, { rotate: rotFor(index), duration: dur, ease: 'power3.inOut', overwrite: true });
-      count.textContent = `${pad(index + 1)} / 15`;
+      // already turning (scrolling on): carry the speed into the new target instead of restarting slow
+      const moving = gsap.isTweening(disc);
+      const dur = animate && motion ? (moving ? 0.6 : 0.8) : 0;
+      gsap.to(disc, { rotate: rotFor(index), duration: dur, ease: moving ? 'power2.out' : 'power3.inOut', overwrite: true });
+      count.textContent = `${pad(index + 1)} / ${pad(total)}`;
       wins.forEach((w, k) => w.classList.toggle('is-gate', k === index));
       arrive?.kill();
       if (!started) return;
@@ -647,7 +704,16 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
         if (target !== index || dead) return;
         develop(target);
         showPrint(target);
-        [target + 1, target - 1, target + 2].filter((k) => k >= 0 && k <= last).forEach((k) => bake(k).then(() => bakePrintNeg(k)));
+        const dir = target >= prev ? 1 : -1;
+        [target + dir, target + 2 * dir, target - dir]
+          .filter((k) => k >= 0 && k <= last)
+          .forEach((k) =>
+            later(async () => {
+              arm(k);
+              await bake(k);
+              await bakePrintNeg(k);
+            }),
+          );
       });
     }
     let stepTo = (i: number) => turn(i);
@@ -757,7 +823,6 @@ const keyY = (-11.5 * Math.cos((-38 * Math.PI) / 180)).toFixed(2);
       const r = disc.getBoundingClientRect();
       return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
     };
-    let dragging = false;
     let moved = 0;
     let startPtr = 0;
     let startRot = 0;
