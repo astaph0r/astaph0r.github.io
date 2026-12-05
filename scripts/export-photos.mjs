@@ -1,7 +1,7 @@
 /**
  * Export photo scans for the web.
  *
- * Reads the 16-bit TIFF masters in scans/ (git-ignored) and writes one
+ * Reads the TIFF (or JPEG) masters in scans/ (git-ignored) and writes one
  * full-resolution JPEG per scan to src/assets/photos/, which Astro then turns
  * into resized AVIF/WebP at build time. Nothing is downscaled here, so the
  * largest size the site serves is limited only by the `widths` in the markup.
@@ -27,8 +27,8 @@ const ROTATE = {
 };
 
 mkdirSync(OUT, { recursive: true });
-const scans = existsSync(SRC) ? readdirSync(SRC).filter((f) => /\.tiff?$/i.test(f)) : [];
-if (!scans.length) console.log(`No TIFFs in ${SRC}/`);
+const scans = existsSync(SRC) ? readdirSync(SRC).filter((f) => /\.(tiff?|jpe?g)$/i.test(f)) : [];
+if (!scans.length) console.log(`No scans in ${SRC}/`);
 
 for (const f of scans) {
   const src = join(SRC, f);
